@@ -1,6 +1,6 @@
-# Project Work Plan: Audience Analytics Pipeline (GA4 → dbt → BI Dashboard)
+# Project Work Plan: Audience Analytics Pipeline (GA4 → dbt → Streamlit Dashboard)
 
-**Objective:** Build an end-to-end digital audience and content analytics pipeline using a publicly available Google Analytics 4 (GA4) dataset, modular dbt transformations with automated testing and documentation, and an interactive BI dashboard.
+**Objective:** Build an end-to-end digital audience and content analytics pipeline using a publicly available Google Analytics 4 (GA4) dataset, modular dbt transformations with automated testing and documentation, and an interactive 3-page Streamlit BI dashboard.
 
 ---
 
@@ -13,7 +13,7 @@
   - *Local alternative:* DuckDB (`dbt-duckdb`) using a Parquet extract from BigQuery.
 - **Transformation & Testing:** `dbt-core` + `dbt-bigquery` + `dbt_utils`
 - **Statistical Analysis (Optional):** Python (`pandas`, `scipy`, `google-cloud-bigquery`, `db-dtypes`)
-- **BI Dashboard:** Looker Studio (native BigQuery connector) — *or Streamlit / Power BI / Tableau Public*
+- **BI Dashboard:** Streamlit (`streamlit` + `plotly`, connected directly to BigQuery `ga4_prod`) — *optional Looker Studio blueprint also included in `docs/looker_studio_dashboard_spec.md`*
 
 ---
 
@@ -53,9 +53,9 @@ bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*
            │                                   │
            ▼                                   ▼
 ┌─────────────────────┐             ┌─────────────────────────┐
-│ Looker Studio       │             │ Python Analysis (Bonus) │
+│ Streamlit + Plotly  │             │ Python Analysis (Bonus) │
 │ 3-Page Dashboard    │             │ Hypothesis testing &    │
-│                     │             │ anomaly detection       │
+│ (`app/dashboard.py`)│             │ anomaly detection       │
 └─────────────────────┘             └─────────────────────────┘
 ```
 
@@ -65,7 +65,13 @@ audience-analytics/
 ├── uv.lock
 ├── .gitignore
 ├── README.md
+├── .streamlit/
+│   └── config.toml
+├── app/
+│   ├── dashboard.py                   # 3-page interactive Streamlit + Plotly dashboard
+│   └── data.py                        # Cached BigQuery loaders & Z-test/anomaly helpers
 ├── scripts/
+│   ├── setup_bigquery.py
 │   └── profile_ga4_source.py          # Initial schema & data quality profiling
 ├── dbt_project/
 │   ├── dbt_project.yml
@@ -254,24 +260,25 @@ Using the `analysis` dependency group in `uv` (`uv run jupyter lab`):
 
 ---
 
-### Step 9: BI Dashboard Build (Looker Studio)
-Connect Looker Studio to the 4 tables in `ga4_prod` and add global report filters (`Date Range`, `Channel Group`, `Device Category`):
+### Step 9: Interactive BI Dashboard Build (Streamlit + Plotly)
+Build a 3-page **Streamlit + Plotly** web dashboard (`app/dashboard.py` + `app/data.py`) connected directly to the 4 `ga4_prod` BigQuery marts with global interactive filters (`Date Range`, `Channel Group`, `Device Category`), a Light/Dark theme toggle, and dynamically recomputed weighted ratio metrics:
 
-1. **Page 1 — Executive Overview & Benchmarks**
-   - KPI scorecards (with period-over-period delta): Sessions, Active Users, Engagement Rate, Avg Engagement Time, Conversion Rate.
-   - Time-series chart: Daily Sessions vs. 7-Day Moving Average Benchmark.
-   - Channel mix stacked bar chart + summary table with conditional formatting.
-   - Text callout summarizing top trends and recommended actions.
-2. **Page 2 — Acquisition, SEO & Discovery**
-   - Channel performance table (Sessions, % New Users, Engagement Rate, Conversion Rate).
-   - Top 15 Landing Pages ranked by Entrances, Engagement Rate, and Exit Rate.
-   - Device category and top country breakdowns.
-3. **Page 3 — Content Engagement, Funnel & Retention**
-   - Content Group scatter/quadrant chart (Page Views vs. Avg Engagement Time) to highlight high-traffic/low-engagement pages vs. high-engagement opportunities.
-   - Step-by-step Conversion Funnel with drop-off percentages.
-   - Weekly Cohort Retention heatmap table.
+1. **Tab 1 — Executive Overview & Benchmarks**
+   - 5 KPI cards with period deltas: Total Sessions, Daily Active Users, Weighted Engagement Rate, Avg Engagement Time, Weighted Conversion Rate.
+   - Time-series chart: Daily Sessions vs. 7-Day Moving Average & 28-Day Baseline with ±2σ anomaly markers.
+   - Weekly Channel Mix stacked area chart + styled channel performance summary table with status badges.
+   - Automated data-driven "Key Takeaways & Recommended Actions" callout.
+2. **Tab 2 — Acquisition, SEO & Discovery**
+   - Full acquisition channel matrix (Sessions, New Users %, Engagement Rate, Pages/Session, Conversion Rate).
+   - Dual-axis Device Mix chart + live Desktop vs. Mobile two-proportion Z-test significance card.
+   - Top 15 Landing Pages ranked by Entrances, Page Views, Avg Time/View, Exit Rate, and Assisted Conversions.
+   - AI / Generative Search (GEO) channel taxonomy readiness callout.
+3. **Tab 3 — Content Engagement, Funnel & Retention**
+   - Content Group opportunity quadrant bubble chart (Page Views vs. Avg Engagement Time, sized by Assisted Conversions).
+   - 4-step monotonic Conversion Funnel chart with step-to-step percentages.
+   - Monday-anchored Weekly User Retention Cohort heatmap.
 
-Save clean screenshots of all 3 pages to `docs/dashboard_screenshots/`.
+Run locally via `uv run streamlit run app/dashboard.py` (or deploy to Streamlit Community Cloud via `st.secrets`). An optional Looker Studio blueprint is maintained in `docs/looker_studio_dashboard_spec.md`.
 
 ---
 

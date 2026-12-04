@@ -1,16 +1,16 @@
-# GA4 Audience & Content Analytics Pipeline (BigQuery + dbt + Looker Studio)
+# GA4 Audience & Content Analytics Pipeline (BigQuery + dbt + Streamlit)
 
-An end-to-end digital analytics pipeline built on the public **Google Analytics 4 (GA4)** BigQuery export (`bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*`). Raw nested event logs are transformed through a modular **dbt** warehouse architecture with automated reconciliation tests, unit tests, statistical benchmarking in Python, and a 3-page **Looker Studio** dashboard.
+An end-to-end digital analytics pipeline built on the public **Google Analytics 4 (GA4)** BigQuery export (`bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*`). Raw nested event logs (4.3M events across 92 days) are transformed through a modular **dbt** warehouse architecture with automated reconciliation tests, unit tests, statistical benchmarking, and a live 3-page **Streamlit + Plotly** interactive dashboard.
 
 ---
 
 ## Analytical Questions Answered
 
-1. **Executive Health & Benchmarks:** How do daily sessions, engaged sessions, and conversions trend against 7-day and 28-day calendar rolling baselines?
-2. **Acquisition, SEO & Discovery:** Which channels (`Organic Search`, `Paid Search`, `Email`, `Social`, `Referral`, `Direct`, and extensible `AI / Generative Search`) drive the highest quality traffic, and which landing pages have high exits vs. strong conversion assists?
-3. **Content Engagement & UX:** Which content groups achieve high traffic with low engagement (optimization targets) vs. high engagement with low reach (promotion opportunities)?
-4. **Funnel & Audience Retention:** Where do sessions drop off across the 4-step engagement funnel, and how well do weekly user cohorts return over time?
-5. **Statistical Rigor:** Are Desktop vs. Mobile engagement differences statistically significant, and which dates trigger automated ±2σ traffic anomaly alerts?
+1. **Executive Health & Benchmarks:** How do daily sessions, engaged sessions, and conversions trend against 7-day and 28-day calendar rolling baselines, and which dates trigger automated ±2σ traffic anomaly alerts?
+2. **Acquisition, SEO & Discovery:** Which channels (`Organic Search`, `Paid Search`, `Email`, `Social`, `Referral`, `Direct`, and extensible `AI / Generative Search`) drive the highest quality traffic, and which landing pages drive entrances vs. conversion assists?
+3. **Statistical Device Comparison:** Are Desktop vs. Mobile differences in engagement rate and conversion rate statistically significant (two-proportion Z-test with 95% confidence intervals)?
+4. **Content Engagement & UX:** Which content groups achieve high traffic with low engagement (optimization targets) vs. high engagement with low reach (promotion opportunities)?
+5. **Funnel & Audience Retention:** Where do sessions drop off across the 4-step monotonic engagement funnel, and how well do weekly user cohorts return over time?
 
 ---
 
@@ -29,14 +29,12 @@ flowchart LR
     C1 --> M3["Mart (Partitioned Table)<br/>fct_funnel_conversion"]
     C2 --> M3
     C1 --> M4["Mart (Partitioned Table)<br/>fct_user_retention_cohorts"]
-    M1 --> BI["Looker Studio<br/>3-Page Dashboard"]
-    M2 --> BI
-    M3 --> BI
-    M4 --> BI
-    M1 --> PY["BigFrames + SciPy<br/>Z-Tests & ±2σ Anomalies"]
+    M1 --> ST["Streamlit + Plotly App<br/>3-Page Interactive Dashboard"]
+    M2 --> ST
+    M3 --> ST
+    M4 --> ST
+    M1 --> PY["BigFrames + SciPy Notebook<br/>Z-Tests & ±2σ Anomalies"]
 ```
-
-*(After running `dbt docs serve`, save a screenshot of the interactive dbt DAG to `docs/lineage_dag.png`.)*
 
 ---
 
@@ -45,10 +43,10 @@ flowchart LR
 | Layer | Technology |
 | :--- | :--- |
 | **Environment & Dependencies** | `uv` (Python 3.12) |
-| **Cloud Data Warehouse** | Google BigQuery (Sandbox / `US` multi-region) |
+| **Cloud Data Warehouse** | Google BigQuery (`US` multi-region) |
 | **Transformation & Testing** | `dbt-core` (`1.12`), `dbt-bigquery`, `dbt_utils` |
-| **Statistical Analysis** | Jupyter + `bigframes` (`%%bqsql`), `scipy`, `matplotlib` |
-| **BI Visualization** | Looker Studio (native BigQuery connector) |
+| **Interactive BI Dashboard** | **Streamlit** (`1.68`) + **Plotly** (`7.2`) with Light/Dark theme toggle |
+| **Statistical Analysis** | Python (`scipy`, `pandas`, `numpy`) + Jupyter (`bigframes` `%%bqsql`) |
 
 ---
 
@@ -57,8 +55,8 @@ flowchart LR
 | Layer | Model | Grain | Materialization & Partitioning |
 | :--- | :--- | :--- | :--- |
 | **Staging** | `stg_ga4__events` | 1 row per GA4 event | `view` (shard-filtered via `_TABLE_SUFFIX`) |
-| **Intermediate** | `int_ga4__sessions` | 1 row per `session_key` | `table` (partitioned by `session_date`, clustered by `device_category`, `geo_country`) |
-| **Intermediate** | `int_ga4__channel_groupings` | 1 row per `session_key` | `view` (deterministic attribution + GEO/AI referrer rules) |
+| **Intermediate** | `int_ga4__sessions` | 1 row per `session_key` (360.1k rows) | `table` (partitioned by `session_date`, clustered by `device_category`, `geo_country`) |
+| **Intermediate** | `int_ga4__channel_groupings` | 1 row per `session_key` | `view` (deterministic attribution + AI/GEO referrer rules) |
 | **Intermediate** | `int_ga4__page_views` | 1 row per `page_view` | `view` (URL content groups + entrance/exit flags) |
 | **Marts** | `fct_daily_channel_performance` | `event_date` × `channel_group` × `device_category` | `table` (partitioned by `event_date`, clustered) |
 | **Marts** | `fct_content_performance` | `event_date` × `content_group` × `page_path` | `table` (partitioned by `event_date`, clustered) |
@@ -66,13 +64,13 @@ flowchart LR
 | **Marts** | `fct_user_retention_cohorts` | `cohort_week` × `weeks_since_first_visit` | `table` (partitioned by `cohort_week`) |
 
 ### Engineering & Data Quality Highlights
-- **Reusable GA4 Unnesting Macro:** `dbt_project/macros/get_event_param.sql` cleanly extracts typed values (`string`, `int`, `float`, `double`, or `coalesce` for mixed-type parameters such as `session_engaged`).
+- **Reusable GA4 Unnesting Macro:** `dbt_project/macros/get_event_param.sql` cleanly extracts typed values (`string`, `int`, `float`, `double`, or `coalesce` for mixed-type parameters such as `session_engaged`, which appears as both string and integer in GA4 exports).
 - **Cost & Query Optimization:** Dev builds filter `_TABLE_SUFFIX` to a 14-day window (`prod` covers all 92 days); unused nested fields (`items`, `user_properties`) are pruned at staging; reused `int_ga4__sessions` and all 4 marts are partitioned and clustered.
 - **Calendar-Accurate Rolling Benchmarks:** Uses `UNIX_DATE(event_date)` with `RANGE BETWEEN` windows for 7-day moving averages, 28-day baselines, and week-over-week comparisons even on sparse days.
-- **Automated Testing Suite (55 Data Tests + 3 dbt Unit Tests):**
-  - Composite grain uniqueness (`dbt_utils.unique_combination_of_columns`), `not_null`, and `accepted_values` tests.
-  - Custom singular tests verifying zero session fan-out (`assert_session_reconciliation`), monotonic funnel counts (`assert_funnel_monotonicity`), non-negative durations, and bounded engagement/conversion totals.
-  - Mocked dbt unit tests covering staging extraction/cleaning, channel/GEO grouping rules, and rolling benchmark math.
+- **Verified Testing Suite (66/66 Passed in `dbt build --target prod`):**
+  - **55 data tests:** Composite grain uniqueness (`dbt_utils.unique_combination_of_columns`), `not_null`, `accepted_values`, plus 4 custom singular tests (`assert_session_reconciliation`, `assert_funnel_monotonicity`, `assert_engaged_sessions_lte_total`, `assert_non_negative_engagement_time`).
+  - **3 dbt unit tests:** Mocked SQL/YAML unit tests validating staging extraction/cleaning, channel/GEO grouping rules, and rolling benchmark math.
+- **Weighted BI Metrics:** The Streamlit app dynamically recomputes weighted ratios (`SUM(engaged_sessions) / SUM(sessions)`, `SUM(conversions) / SUM(sessions)`, `SUM(exits) / SUM(page_views)`) across any filter slice rather than averaging pre-aggregated daily percentages.
 
 ---
 
@@ -82,21 +80,16 @@ flowchart LR
 ```bash
 uv sync --group analysis
 ```
-*(To run the BigFrames `%%bqsql` notebook in Step 5, ensure `bigframes>=2.38.0` is installed: `uv add --group analysis "bigframes>=2.38.0"`.)*
 
 ### 2. Configure Google Cloud & BigQuery Datasets
 ```bash
-# Authenticate with BigQuery Sandbox (or set GOOGLE_APPLICATION_CREDENTIALS in .env)
-gcloud auth application-default login
-
 cp .env.example .env
-# Edit .env and set GCP_PROJECT_ID=<your-gcp-project-id>
+# Edit .env with your GCP_PROJECT_ID (and GOOGLE_APPLICATION_CREDENTIALS or use `gcloud auth application-default login`)
 
 # Create ga4_dev & ga4_prod datasets in US and verify public GA4 access
 uv run python scripts/setup_bigquery.py
 
 # Profile raw GA4 source tables and generate docs/ga4_source_profile.md
-uv run python scripts/profile_ga4_source.py --dry-run
 uv run python scripts/profile_ga4_source.py
 ```
 
@@ -104,33 +97,38 @@ uv run python scripts/profile_ga4_source.py
 ```bash
 export GCP_PROJECT_ID=<your-gcp-project-id>
 
-# Install dbt_utils and verify BigQuery connection
 uv run dbt deps --project-dir dbt_project --profiles-dir dbt_project
-uv run dbt debug --project-dir dbt_project --profiles-dir dbt_project
-
-# Build dev (14-day window) or prod (full 92-day window) + run all unit & data tests
-uv run dbt build --target dev --project-dir dbt_project --profiles-dir dbt_project
 uv run dbt build --target prod --project-dir dbt_project --profiles-dir dbt_project
 
-# Inspect interactive dbt documentation & lineage DAG
+# View interactive dbt documentation & lineage DAG
 uv run dbt docs generate --target prod --project-dir dbt_project --profiles-dir dbt_project
 uv run dbt docs serve --project-dir dbt_project --profiles-dir dbt_project
 ```
 
-### 4. Run Statistical Benchmarking & Anomaly Detection
-Open and execute [analysis/statistical_benchmarks.ipynb](analysis/statistical_benchmarks.ipynb) using the `.venv` Python kernel to run Desktop vs. Mobile two-proportion Z-tests and 14-day trailing ±2σ anomaly detection against `ga4_prod.fct_daily_channel_performance`.
+### 4. Launch the Interactive Streamlit Dashboard
+```bash
+uv run streamlit run app/dashboard.py
+```
+Then open `http://localhost:8501` in your browser. The dashboard features:
+- **Global Filters:** Date Range, Acquisition Channel, Device Category, plus a **Light / Dark theme toggle**.
+- **Tab 1 — Executive Overview & Benchmarks:** 5 KPI scorecards with period deltas, daily sessions vs. 7-day & 28-day rolling benchmarks with ±2σ anomaly markers, weekly channel mix area chart, weighted channel summary table, and automated insights callout.
+- **Tab 2 — Acquisition, SEO & Discovery:** Full channel matrix, dual-axis Device Mix chart, live Desktop vs. Mobile two-proportion Z-test significance readout, Top 15 Landing Pages table, and AI/GEO taxonomy readiness card.
+- **Tab 3 — Content, Funnel & Retention:** Content Group opportunity quadrant bubble chart, 4-step monotonic session conversion funnel, and Monday-anchored weekly retention cohort heatmap.
 
-### 5. Build the Looker Studio Dashboard
-Follow [docs/looker_studio_dashboard_spec.md](docs/looker_studio_dashboard_spec.md) to connect the 4 `ga4_prod` mart tables, add weighted ratio calculated fields, and publish the 3-page interactive report.
+#### Deploying to Streamlit Community Cloud (Optional)
+1. Push this repo to GitHub and select `app/dashboard.py` as the main file path.
+2. Add your GCP service account JSON under **App Settings → Secrets** in TOML format (`GCP_PROJECT_ID = "..."` and `[gcp_service_account]`); `app/data.py` automatically detects `st.secrets`.
+
+### 5. Run Standalone Statistical Notebook (Optional)
+Open [analysis/statistical_benchmarks.ipynb](analysis/statistical_benchmarks.ipynb) (`uv add --group analysis "bigframes>=2.38.0"`) for BigFrames `%%bqsql` hypothesis tests and anomaly plots.
 
 ---
 
-## Dashboard & Artifacts
+## Documentation & Artifacts
 
-- **Live Looker Studio Report:** *(Add public Looker Studio URL here after publishing)*
-- **Dashboard Build Specification:** [docs/looker_studio_dashboard_spec.md](docs/looker_studio_dashboard_spec.md)
-- **Full Project Work Plan:** [ga4_dbt_dashboard_plan.md](ga4_dbt_dashboard_plan.md)
-- **Screenshots Directory:** `docs/dashboard_screenshots/`
+- **Source Data Profile:** [docs/ga4_source_profile.md](docs/ga4_source_profile.md)
+- **Project Work Plan:** [ga4_dbt_dashboard_plan.md](ga4_dbt_dashboard_plan.md)
+- **Optional Looker Studio Blueprint:** [docs/looker_studio_dashboard_spec.md](docs/looker_studio_dashboard_spec.md)
 
 ---
 
@@ -144,6 +142,11 @@ audience-analytics/
 ├── uv.lock
 ├── .env.example
 ├── .gitignore
+├── .streamlit/
+│   └── config.toml
+├── app/
+│   ├── dashboard.py                   # 3-page Streamlit + Plotly interactive dashboard
+│   └── data.py                        # Cached BigQuery loaders & statistical helpers
 ├── scripts/
 │   ├── setup_bigquery.py
 │   └── profile_ga4_source.py
@@ -166,6 +169,7 @@ audience-analytics/
 ├── analysis/
 │   └── statistical_benchmarks.ipynb
 └── docs/
+    ├── ga4_source_profile.md
     ├── looker_studio_dashboard_spec.md
     └── dashboard_screenshots/
 ```
