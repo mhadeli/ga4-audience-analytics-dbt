@@ -10,6 +10,7 @@ __pycache__/
 dbt_project/target/
 dbt_project/dbt_packages/
 dbt_project/logs/
+.user.yml
 
 # Secrets & local config
 .env
@@ -18,7 +19,6 @@ dbt_project/logs/
 *credentials*.json
 *service-account*.json
 *service_account*.json
-profiles.yml
 
 # OS & Editors
 .DS_Store
