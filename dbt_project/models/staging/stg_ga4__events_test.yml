@@ -6,43 +6,42 @@ unit_tests:
       Verifies GA4 date parsing, session_key construction, URL path normalization,
       obfuscated traffic placeholder nullification, and negative engagement clamping.
     model: stg_ga4__events
+    overrides:
+      vars:
+        is_unit_test: true
     given:
       - input: source('ga4_public', 'events')
-        rows:
-          - _TABLE_SUFFIX: "20210120"
-            event_date: "20210120"
-            event_timestamp: 1611144000000000
-            event_name: "page_view"
-            user_pseudo_id: "user_1"
-            event_params:
-              - key: "ga_session_id"
-                value: {int_value: 1001}
-              - key: "ga_session_number"
-                value: {int_value: 1}
-              - key: "page_location"
-                value: {string_value: "https://shop.googlemerchandisestore.com/Google+Redesign/Apparel/?utm_source=test"}
-              - key: "page_referrer"
-                value: {string_value: "https://www.google.com/search?q=merch"}
-              - key: "engagement_time_msec"
-                value: {int_value: 15000}
-              - key: "session_engaged"
-                value: {string_value: "1"}
-            device: {category: "desktop"}
-            geo: {country: "United States"}
-            traffic_source: {source: "google", medium: "organic", name: "(organic)"}
-          - _TABLE_SUFFIX: "20210120"
-            event_date: "20210120"
-            event_timestamp: 1611144060000000
-            event_name: "scroll"
-            user_pseudo_id: "user_2"
-            event_params:
-              - key: "engagement_time_msec"
-                value: {int_value: -50}
-              - key: "page_location"
-                value: {string_value: "https://shop.googlemerchandisestore.com/"}
-            device: {category: "mobile"}
-            geo: {country: ""}
-            traffic_source: {source: "(data deleted)", medium: "(not set)", name: "<Other>"}
+        format: sql
+        rows: |
+          SELECT
+            '20210120' AS event_date,
+            1611144000000000 AS event_timestamp,
+            'page_view' AS event_name,
+            'user_1' AS user_pseudo_id,
+            [
+              STRUCT('ga_session_id' AS key, STRUCT(CAST(NULL AS STRING) AS string_value, 1001 AS int_value, CAST(NULL AS FLOAT64) AS float_value, CAST(NULL AS FLOAT64) AS double_value) AS value),
+              STRUCT('ga_session_number' AS key, STRUCT(CAST(NULL AS STRING), 1, CAST(NULL AS FLOAT64), CAST(NULL AS FLOAT64))),
+              STRUCT('page_location' AS key, STRUCT('https://shop.googlemerchandisestore.com/Google+Redesign/Apparel/?utm_source=test', CAST(NULL AS INT64), CAST(NULL AS FLOAT64), CAST(NULL AS FLOAT64))),
+              STRUCT('page_referrer' AS key, STRUCT('https://www.google.com/search?q=merch', CAST(NULL AS INT64), CAST(NULL AS FLOAT64), CAST(NULL AS FLOAT64))),
+              STRUCT('engagement_time_msec' AS key, STRUCT(CAST(NULL AS STRING), 15000, CAST(NULL AS FLOAT64), CAST(NULL AS FLOAT64))),
+              STRUCT('session_engaged' AS key, STRUCT('1', CAST(NULL AS INT64), CAST(NULL AS FLOAT64), CAST(NULL AS FLOAT64)))
+            ] AS event_params,
+            STRUCT('desktop' AS category) AS device,
+            STRUCT('United States' AS country) AS geo,
+            STRUCT('google' AS source, 'organic' AS medium, '(organic)' AS name) AS traffic_source
+          UNION ALL
+          SELECT
+            '20210120' AS event_date,
+            1611144060000000 AS event_timestamp,
+            'scroll' AS event_name,
+            'user_2' AS user_pseudo_id,
+            [
+              STRUCT('engagement_time_msec' AS key, STRUCT(CAST(NULL AS STRING) AS string_value, -50 AS int_value, CAST(NULL AS FLOAT64) AS float_value, CAST(NULL AS FLOAT64) AS double_value) AS value),
+              STRUCT('page_location' AS key, STRUCT('https://shop.googlemerchandisestore.com/', CAST(NULL AS INT64), CAST(NULL AS FLOAT64), CAST(NULL AS FLOAT64)))
+            ] AS event_params,
+            STRUCT('mobile' AS category) AS device,
+            STRUCT('' AS country) AS geo,
+            STRUCT('(data deleted)' AS source, '(not set)' AS medium, '<Other>' AS name) AS traffic_source
     expect:
       rows:
         - event_date: "2021-01-20"

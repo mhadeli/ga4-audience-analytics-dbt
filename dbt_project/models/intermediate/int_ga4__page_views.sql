@@ -36,7 +36,7 @@ ordered_views AS (
             WHEN REGEXP_CONTAINS(page_path_lc, r'(search|asearch)') THEN 'Site Search'
             WHEN REGEXP_CONTAINS(
                 page_path_lc,
-                r'(basket|cart|checkout|signin|register|myaccount|ordercompleted|payment|shipping)'
+                r'(basket|cart|checkout|signin|register|myaccount|ordercompleted|payment|shipping|yourinfo)'
             ) THEN 'Account & Conversion'
             WHEN REGEXP_CONTAINS(
                 page_path_lc,

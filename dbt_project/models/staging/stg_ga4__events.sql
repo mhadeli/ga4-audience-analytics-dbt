@@ -21,7 +21,9 @@ WITH source_events AS (
         traffic_source.medium AS raw_traffic_medium,
         traffic_source.name AS raw_traffic_campaign
     FROM {{ source('ga4_public', 'events') }}
+    {% if not var('is_unit_test', false) %}
     WHERE _TABLE_SUFFIX BETWEEN '{{ start_date }}' AND '{{ end_date }}'
+    {% endif %}
 ),
 
 extracted AS (
