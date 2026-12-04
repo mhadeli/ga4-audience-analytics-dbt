@@ -1,0 +1,26 @@
+[project]
+name = "ga4-audience-analytics-dbt"
+version = "0.1.0"
+description = "End-to-end GA4 digital audience and content analytics pipeline with dbt, BigQuery, and BI dashboard."
+readme = "README.md"
+authors = [
+    { name = "Hussain Adeli", email = "datamind@outlook.de" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "dbt-bigquery>=1.12.5",
+    "dbt-core>=1.12.8",
+]
+
+[tool.uv]
+package = false
+
+[dependency-groups]
+analysis = [
+    "db-dtypes>=1.9.0",
+    "google-cloud-bigquery>=3.47.1",
+    "ipykernel>=7.4.0",
+    "matplotlib>=3.11.2",
+    "pandas>=3.1.2",
+    "scipy>=1.18.1",
+]
