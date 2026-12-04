@@ -10,6 +10,8 @@ requires-python = ">=3.12"
 dependencies = [
     "dbt-bigquery>=1.12.5",
     "dbt-core>=1.12.8",
+    "plotly>=7.2.0",
+    "streamlit>=1.68.0",
 ]
 
 [tool.uv]
