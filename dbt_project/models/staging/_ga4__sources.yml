@@ -1,0 +1,32 @@
+version: 2
+
+sources:
+  - name: ga4_public
+    description: >
+      Google Analytics 4 obfuscated sample export hosted in BigQuery Public Data.
+      Contains daily sharded web analytics event tables (Nov 1, 2020 – Jan 31, 2021).
+    database: bigquery-public-data
+    schema: ga4_obfuscated_sample_ecommerce
+    tables:
+      - name: events
+        identifier: "events_*"
+        description: >
+          Raw daily sharded GA4 event tables containing nested event_params,
+          device metadata, geography, and acquisition traffic_source structs.
+        columns:
+          - name: event_date
+            description: "Event date in YYYYMMDD string format."
+          - name: event_timestamp
+            description: "UTC event timestamp in microseconds."
+          - name: event_name
+            description: "Name of the tracked GA4 event (e.g., page_view, scroll, purchase)."
+          - name: user_pseudo_id
+            description: "Pseudonymous client identifier for the user."
+          - name: event_params
+            description: "Repeated STRUCT array of key-value event parameters."
+          - name: device
+            description: "STRUCT containing device category, OS, and browser attributes."
+          - name: geo
+            description: "STRUCT containing country, region, and city attributes."
+          - name: traffic_source
+            description: "STRUCT containing user first-touch source, medium, and campaign name."

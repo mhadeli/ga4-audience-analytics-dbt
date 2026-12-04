@@ -1,0 +1,64 @@
+version: 2
+
+models:
+  - name: stg_ga4__events
+    description: >
+      Flattened, typed, and cleaned GA4 web events sourced from the public BigQuery
+      export. Applies date-shard predicate pushdown (14 days in dev, full 92 days in prod),
+      extracts core nested event_params via the get_event_param macro, normalizes URL paths,
+      and converts obfuscated traffic placeholders to NULL.
+    columns:
+      - name: event_date
+        description: "Parsed calendar date of the event (DATE)."
+        data_tests:
+          - not_null
+      - name: event_timestamp_utc
+        description: "UTC timestamp of the event."
+        data_tests:
+          - not_null
+      - name: event_name
+        description: "Trimmed GA4 event name."
+        data_tests:
+          - not_null
+      - name: user_pseudo_id
+        description: "Pseudonymous GA4 client identifier."
+        data_tests:
+          - not_null
+      - name: ga_session_id
+        description: "GA4 numeric session start timestamp identifier."
+      - name: ga_session_number
+        description: "Sequential session count for the user (1 = first visit)."
+      - name: session_key
+        description: "Composite unique session identifier (user_pseudo_id || '-' || ga_session_id)."
+      - name: page_location
+        description: "Full raw URL of the page where the event fired."
+      - name: page_path
+        description: "Normalized URL path stripped of domain, query string, and trailing slash."
+      - name: page_title
+        description: "Document title of the page."
+      - name: page_referrer
+        description: "Full referring URL."
+      - name: referrer_host
+        description: "Hostname extracted from page_referrer for attribution and GEO classification."
+      - name: engagement_time_msec
+        description: "Non-negative active engagement duration in milliseconds."
+        data_tests:
+          - not_null
+      - name: is_session_engaged_param
+        description: "Boolean parsed from GA4's session_engaged event parameter."
+      - name: percent_scrolled
+        description: "Scroll depth threshold reached (e.g., 90 for GA4 enhanced measurement scroll)."
+      - name: device_category
+        description: "Standardized device category (desktop, mobile, tablet, or unknown)."
+        data_tests:
+          - not_null
+      - name: geo_country
+        description: "Country of the user session."
+        data_tests:
+          - not_null
+      - name: traffic_source
+        description: "Cleaned acquisition source with obfuscated placeholders set to NULL."
+      - name: traffic_medium
+        description: "Cleaned acquisition medium with obfuscated placeholders set to NULL."
+      - name: traffic_campaign
+        description: "Cleaned acquisition campaign name with obfuscated placeholders set to NULL."
