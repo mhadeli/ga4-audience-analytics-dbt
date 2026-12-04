@@ -1,0 +1,103 @@
+version: 2
+
+models:
+  - name: int_ga4__sessions
+    description: >
+      Sessionized GA4 table (1 row per session_key) computing session start/end,
+      duration, engagement time, landing/exit pages, funnel flags, and GA4 engaged
+      session classification. Materialized as a date-partitioned table for downstream reuse.
+    columns:
+      - name: session_key
+        description: "Primary key uniquely identifying each user session."
+        data_tests:
+          - unique
+          - not_null
+      - name: session_date
+        description: "UTC date when the session started (partition key)."
+        data_tests:
+          - not_null
+      - name: user_pseudo_id
+        description: "Pseudonymous GA4 client identifier."
+        data_tests:
+          - not_null
+      - name: is_new_user
+        description: "TRUE when ga_session_number equals 1."
+        data_tests:
+          - not_null
+      - name: session_duration_sec
+        description: "Non-negative elapsed seconds between first and last event in session."
+        data_tests:
+          - not_null
+      - name: total_engagement_time_sec
+        description: "Sum of active engagement time in seconds across the session."
+        data_tests:
+          - not_null
+      - name: landing_page_path
+        description: "Normalized page_path of the first page_view in the session."
+      - name: exit_page_path
+        description: "Normalized page_path of the last page_view in the session."
+      - name: device_category
+        description: "Standardized device category."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["desktop", "mobile", "tablet", "smart tv", "unknown"]
+      - name: is_engaged_session
+        description: "TRUE if session_engaged=1, duration >= 10s, >= 2 page views, or conversion occurred."
+        data_tests:
+          - not_null
+
+  - name: int_ga4__channel_groupings
+    description: >
+      Maps each GA4 session to a standardized acquisition channel_group, including
+      an extensible AI / Generative Search (GEO) rule for AI-assisted discovery referrers.
+    columns:
+      - name: session_key
+        description: "Unique session identifier."
+        data_tests:
+          - unique
+          - not_null
+      - name: channel_group
+        description: "Deterministic acquisition channel classification."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - "AI / Generative Search"
+                  - "Paid Search"
+                  - "Organic Search"
+                  - "Email"
+                  - "Social"
+                  - "Paid Display & Video"
+                  - "Referral"
+                  - "Direct"
+                  - "Unassigned"
+
+  - name: int_ga4__page_views
+    description: >
+      Page-view level model categorizing normalized URLs into content_group buckets
+      and flagging session entrances and exits.
+    columns:
+      - name: event_date
+        description: "Calendar date of the page view."
+        data_tests:
+          - not_null
+      - name: page_path
+        description: "Normalized URL path."
+        data_tests:
+          - not_null
+      - name: content_group
+        description: "Rule-based content taxonomy group."
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - "Home"
+                  - "Category Hub"
+                  - "Detail Page"
+                  - "Site Search"
+                  - "Account & Conversion"
+                  - "Other Content"

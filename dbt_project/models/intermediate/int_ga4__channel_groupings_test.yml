@@ -1,0 +1,85 @@
+version: 2
+
+unit_tests:
+  - name: test_int_ga4__channel_groupings_rules
+    description: >
+      Verifies deterministic channel grouping classification across AI/GEO referrers,
+      Paid Search, Organic Search, Email, Social, Referral, and Direct traffic.
+    model: int_ga4__channel_groupings
+    given:
+      - input: ref('int_ga4__sessions')
+        rows:
+          - session_key: "s1"
+            session_date: "2021-01-20"
+            user_pseudo_id: "u1"
+            is_new_user: true
+            device_category: "desktop"
+            geo_country: "United States"
+            traffic_source: null
+            traffic_medium: null
+            traffic_campaign: null
+            entry_referrer_host: "chatgpt.com"
+          - session_key: "s2"
+            session_date: "2021-01-20"
+            user_pseudo_id: "u2"
+            is_new_user: true
+            device_category: "mobile"
+            geo_country: "United States"
+            traffic_source: "google"
+            traffic_medium: "cpc"
+            traffic_campaign: "spring_launch"
+            entry_referrer_host: null
+          - session_key: "s3"
+            session_date: "2021-01-20"
+            user_pseudo_id: "u3"
+            is_new_user: false
+            device_category: "desktop"
+            geo_country: "Canada"
+            traffic_source: "google"
+            traffic_medium: "organic"
+            traffic_campaign: null
+            entry_referrer_host: "www.google.com"
+          - session_key: "s4"
+            session_date: "2021-01-20"
+            user_pseudo_id: "u4"
+            is_new_user: false
+            device_category: "mobile"
+            geo_country: "United States"
+            traffic_source: "newsletter"
+            traffic_medium: "email"
+            traffic_campaign: "weekly_digest"
+            entry_referrer_host: null
+          - session_key: "s5"
+            session_date: "2021-01-20"
+            user_pseudo_id: "u5"
+            is_new_user: true
+            device_category: "mobile"
+            geo_country: "United Kingdom"
+            traffic_source: "linkedin"
+            traffic_medium: "referral"
+            traffic_campaign: null
+            entry_referrer_host: "www.linkedin.com"
+          - session_key: "s6"
+            session_date: "2021-01-20"
+            user_pseudo_id: "u6"
+            is_new_user: true
+            device_category: "desktop"
+            geo_country: "United States"
+            traffic_source: "(direct)"
+            traffic_medium: "(none)"
+            traffic_campaign: null
+            entry_referrer_host: null
+    expect:
+      rows:
+        - session_key: "s1"
+          channel_group: "AI / Generative Search"
+        - session_key: "s2"
+          channel_group: "Paid Search"
+        - session_key: "s3"
+          channel_group: "Organic Search"
+        - session_key: "s4"
+          channel_group: "Email"
+        - session_key: "s5"
+          channel_group: "Social"
+        - session_key: "s6"
+          channel_group: "Direct"
