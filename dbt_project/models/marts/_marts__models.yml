@@ -1,0 +1,166 @@
+version: 2
+
+models:
+  - name: fct_daily_channel_performance
+    description: >
+      Daily audience acquisition and engagement mart partitioned by event_date and
+      clustered by channel_group and device_category. Includes 7-day moving average,
+      28-day baseline, and week-over-week session benchmarks.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - event_date
+              - channel_group
+              - device_category
+    columns:
+      - name: event_date
+        description: "Session start date (partition key)."
+        data_tests:
+          - not_null
+      - name: channel_group
+        description: "Standardized acquisition channel grouping."
+        data_tests:
+          - not_null
+      - name: device_category
+        description: "Standardized device category."
+        data_tests:
+          - not_null
+      - name: sessions
+        description: "Total distinct GA4 sessions."
+        data_tests:
+          - not_null
+      - name: users
+        description: "Distinct pseudonymous users."
+        data_tests:
+          - not_null
+      - name: new_users
+        description: "Distinct first-time users (ga_session_number = 1)."
+        data_tests:
+          - not_null
+      - name: engaged_sessions
+        description: "Sessions meeting GA4 engagement criteria."
+        data_tests:
+          - not_null
+      - name: engagement_rate
+        description: "Ratio of engaged_sessions to sessions."
+      - name: avg_engagement_time_sec
+        description: "Average active engagement time per session in seconds."
+      - name: conversion_rate
+        description: "Ratio of converting sessions to total sessions."
+      - name: sessions_7d_ma
+        description: "Calendar 7-day rolling average sessions for channel_group + device_category."
+      - name: sessions_28d_baseline
+        description: "Calendar 28-day rolling baseline sessions."
+      - name: wow_sessions_pct_change
+        description: "Week-over-week percentage change vs. 7 days prior."
+
+  - name: fct_content_performance
+    description: >
+      Daily content and landing-page performance mart partitioned by event_date,
+      tracking entrances, exits, engagement time, scroll depth, and assisted conversions.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - event_date
+              - content_group
+              - page_path
+    columns:
+      - name: event_date
+        description: "Page view date (partition key)."
+        data_tests:
+          - not_null
+      - name: content_group
+        description: "Rule-based content taxonomy group."
+        data_tests:
+          - not_null
+      - name: page_path
+        description: "Normalized URL path."
+        data_tests:
+          - not_null
+      - name: page_views
+        description: "Total page_view events."
+        data_tests:
+          - not_null
+      - name: entrances
+        description: "Sessions where this page was the first page viewed."
+      - name: exits
+        description: "Sessions where this page was the last page viewed."
+      - name: exit_rate
+        description: "Ratio of exits to page_views."
+      - name: scroll_rate
+        description: "Share of sessions viewing this page that triggered a scroll event."
+      - name: assisted_conversions
+        description: "Distinct converting sessions that visited this page."
+
+  - name: fct_funnel_conversion
+    description: >
+      Daily 4-step monotonic session conversion funnel (Visited -> Engaged -> Action -> Converted)
+      by channel_group and device_category.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - event_date
+              - channel_group
+              - device_category
+    columns:
+      - name: event_date
+        description: "Session start date (partition key)."
+        data_tests:
+          - not_null
+      - name: channel_group
+        description: "Standardized acquisition channel grouping."
+        data_tests:
+          - not_null
+      - name: device_category
+        description: "Standardized device category."
+        data_tests:
+          - not_null
+      - name: step_1_visited_sessions
+        description: "All sessions entering the site."
+        data_tests:
+          - not_null
+      - name: step_2_engaged_sessions
+        description: "Sessions with content engagement (scroll/view_item/promotion) or deeper funnel step."
+        data_tests:
+          - not_null
+      - name: step_3_action_sessions
+        description: "Sessions initiating a key action (add_to_cart/checkout) or conversion."
+        data_tests:
+          - not_null
+      - name: step_4_converted_sessions
+        description: "Sessions completing a conversion event."
+        data_tests:
+          - not_null
+
+  - name: fct_user_retention_cohorts
+    description: >
+      Weekly user retention cohort table tracking return rates from week 0 through
+      subsequent weeks based on Monday-anchored ISO weeks.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - cohort_week
+              - weeks_since_first_visit
+    columns:
+      - name: cohort_week
+        description: "Monday start date of the user's first observed active week."
+        data_tests:
+          - not_null
+      - name: weeks_since_first_visit
+        description: "Number of elapsed weeks since cohort_week (0 = acquisition week)."
+        data_tests:
+          - not_null
+      - name: cohort_size
+        description: "Total distinct users in week 0 of the cohort."
+        data_tests:
+          - not_null
+      - name: returning_users
+        description: "Distinct users from cohort_week active in this offset week."
+        data_tests:
+          - not_null
+      - name: retention_rate
+        description: "Ratio of returning_users to cohort_size."

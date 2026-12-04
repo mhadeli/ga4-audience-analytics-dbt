@@ -1,0 +1,76 @@
+version: 2
+
+unit_tests:
+  - name: test_fct_daily_channel_performance_benchmarks
+    description: >
+      Verifies daily session aggregation, engagement rate calculation, and 7-day
+      calendar rolling benchmark computation across multiple days.
+    model: fct_daily_channel_performance
+    given:
+      - input: ref('int_ga4__sessions')
+        rows:
+          - session_key: "s1"
+            session_date: "2021-01-18"
+            user_pseudo_id: "u1"
+            is_new_user: true
+            device_category: "desktop"
+            is_engaged_session: true
+            total_engagement_time_sec: 60.0
+            page_views_count: 3
+            has_conversion: true
+          - session_key: "s2"
+            session_date: "2021-01-18"
+            user_pseudo_id: "u2"
+            is_new_user: false
+            device_category: "desktop"
+            is_engaged_session: false
+            total_engagement_time_sec: 10.0
+            page_views_count: 1
+            has_conversion: false
+          - session_key: "s3"
+            session_date: "2021-01-25"
+            user_pseudo_id: "u3"
+            is_new_user: true
+            device_category: "desktop"
+            is_engaged_session: true
+            total_engagement_time_sec: 40.0
+            page_views_count: 2
+            has_conversion: false
+      - input: ref('int_ga4__channel_groupings')
+        rows:
+          - session_key: "s1"
+            channel_group: "Organic Search"
+          - session_key: "s2"
+            channel_group: "Organic Search"
+          - session_key: "s3"
+            channel_group: "Organic Search"
+    expect:
+      rows:
+        - event_date: "2021-01-18"
+          channel_group: "Organic Search"
+          device_category: "desktop"
+          sessions: 2
+          users: 2
+          new_users: 1
+          engaged_sessions: 1
+          engagement_rate: 0.5
+          avg_engagement_time_sec: 35.0
+          conversions: 1
+          conversion_rate: 0.5
+          sessions_7d_ma: 2.0
+          sessions_7d_prior: null
+          wow_sessions_pct_change: null
+        - event_date: "2021-01-25"
+          channel_group: "Organic Search"
+          device_category: "desktop"
+          sessions: 1
+          users: 1
+          new_users: 1
+          engaged_sessions: 1
+          engagement_rate: 1.0
+          avg_engagement_time_sec: 40.0
+          conversions: 0
+          conversion_rate: 0.0
+          sessions_7d_ma: 1.0
+          sessions_7d_prior: 2
+          wow_sessions_pct_change: -0.5
