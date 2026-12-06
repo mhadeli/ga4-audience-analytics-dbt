@@ -3,3 +3,8 @@ toolbarMode = "minimal"
 
 [browser]
 gatherUsageStats = false
+
+[theme]
+# Matches the dashboard accent so widget tags and tab underline are not Streamlit red
+primaryColor = "#257de0"
+font = "sans serif"
