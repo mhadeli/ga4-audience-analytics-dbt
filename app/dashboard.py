@@ -581,8 +581,9 @@ with tab_exec:
         fig_ts,
     )
 
-    # Same fixed height for both cards, sized so the scorecard fits all channel rows (~42px each)
-    row_card_h = 120 + 42 * (len(ch_summary) + 1)
+    # Same fixed height for both cards: fits all scorecard rows (48px leaves slack for wrapped names),
+    # floor of 330 keeps the chart readable when filtered to 1-2 channels.
+    row_card_h = max(330, 120 + 48 * (len(ch_summary) + 1))
     col_mix, col_tbl = st.columns([1.25, 1.0])
     with col_mix:
         df_weekly = df_channel.copy()
