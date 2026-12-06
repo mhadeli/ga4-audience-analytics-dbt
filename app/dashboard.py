@@ -298,8 +298,8 @@ def metric_card(label: str, value: str, delta: str | None = None, delta_type: st
     )
 
 
-def _card_header(key: str, title: str, subtitle: str):
-    box = st.container(key=f"card-{key}")
+def _card_header(key: str, title: str, subtitle: str, height: int | None = None):
+    box = st.container(key=f"card-{key}", height=height or "content", border=False)
     box.markdown(
         f'<div class="chart-title">{html.escape(title)}</div>'
         f'<div class="chart-subtitle">{html.escape(subtitle)}</div>',
@@ -308,12 +308,14 @@ def _card_header(key: str, title: str, subtitle: str):
     return box
 
 
-def render_chart_card(key: str, title: str, subtitle: str, fig: go.Figure) -> None:
+def render_chart_card(key: str, title: str, subtitle: str, fig: go.Figure, height: int | None = None) -> None:
     """Title is the insight headline (what to conclude); subtitle says how to read the chart."""
-    _card_header(key, title, subtitle).plotly_chart(fig, width="stretch", config={"displayModeBar": False})
+    _card_header(key, title, subtitle, height).plotly_chart(fig, width="stretch", config={"displayModeBar": False})
 
 
-def render_table_card(key: str, title: str, subtitle: str, headers: list[tuple[str, bool]], rows: list[list[str]]) -> None:
+def render_table_card(
+    key: str, title: str, subtitle: str, headers: list[tuple[str, bool]], rows: list[list[str]], height: int | None = None
+) -> None:
     """headers: (label, is_numeric). Cells are pre-escaped HTML strings."""
     th = "".join(f'<th class="num">{h}</th>' if num else f"<th>{h}</th>" for h, num in headers)
     body = "".join(
@@ -322,7 +324,7 @@ def render_table_card(key: str, title: str, subtitle: str, headers: list[tuple[s
         ) + "</tr>"
         for r in rows
     )
-    _card_header(key, title, subtitle).markdown(
+    _card_header(key, title, subtitle, height).markdown(
         f'<div class="table-scroll"><table class="data-table"><thead><tr>{th}</tr></thead>'
         f"<tbody>{body}</tbody></table></div>",
         unsafe_allow_html=True,
@@ -579,6 +581,8 @@ with tab_exec:
         fig_ts,
     )
 
+    # Same fixed height for both cards, sized so the scorecard fits all channel rows (~42px each)
+    row_card_h = 120 + 42 * (len(ch_summary) + 1)
     col_mix, col_tbl = st.columns([1.25, 1.0])
     with col_mix:
         df_weekly = df_channel.copy()
@@ -589,8 +593,10 @@ with tab_exec:
             color_discrete_map=CHANNEL_COLORS,
             category_orders={"channel_group": ch_summary["channel_group"].tolist()},
         )
-        fig_mix.update_traces(line=dict(width=1, color=T["card"]), hovertemplate="%{y:,}")
-        fig_mix.update_layout(**get_plot_layout(height=330))
+        # Area fill defaults to the line color, so set fillcolor explicitly; the surface-colored line is the 1px gap.
+        fig_mix.for_each_trace(lambda t: t.update(fillcolor=CHANNEL_COLORS[t.name], line=dict(width=1, color=T["card"])))
+        fig_mix.update_traces(hovertemplate="%{y:,}")
+        fig_mix.update_layout(**get_plot_layout(height=row_card_h - 95))
         fig_mix.update_xaxes(tickformat="%b %d", title_text=None, hoverformat="Week of %b %d")
         fig_mix.update_yaxes(title_text=None)
         render_chart_card(
@@ -598,6 +604,7 @@ with tab_exec:
             f"{top_channel['channel_group']} drives {top_channel['share'] * 100:.0f}% of all sessions",
             "Weekly sessions stacked by acquisition channel (largest at the bottom)",
             fig_mix,
+            height=row_card_h,
         )
 
     with col_tbl:
@@ -616,6 +623,7 @@ with tab_exec:
                 ]
                 for r in ch_summary.itertuples(index=False)
             ],
+            height=row_card_h,
         )
 
     so_what(
