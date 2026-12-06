@@ -4,6 +4,13 @@ An end-to-end digital analytics pipeline built on the public **Google Analytics 
 
 ---
 
+## Dashboard Demo
+
+<!-- Paste your GitHub-hosted video URL on the line below (drag & drop your .mp4/.mov directly into the GitHub README editor so it renders as an inline player) -->
+[▶ Watch Streamlit Dashboard Walkthrough](PASTE_YOUR_VIDEO_URL_HERE)
+
+---
+
 ## Analytical Questions Answered
 
 1. **Executive Health & Benchmarks:** How do daily sessions, engaged sessions, and conversions trend against 7-day and 28-day calendar rolling baselines, and which dates trigger automated ±2σ traffic anomaly alerts?
