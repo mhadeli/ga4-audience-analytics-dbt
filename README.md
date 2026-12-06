@@ -6,8 +6,7 @@ An end-to-end digital analytics pipeline built on the public **Google Analytics 
 
 ## Dashboard Demo
 
-<!-- Paste your GitHub-hosted video URL on the line below (drag & drop your .mp4/.mov directly into the GitHub README editor so it renders as an inline player) -->
-[▶ Watch Streamlit Dashboard Walkthrough](PASTE_YOUR_VIDEO_URL_HERE)
+https://github.com/user-attachments/assets/f734f494-e281-4d13-95c2-c65b095243a9
 
 ---
 
