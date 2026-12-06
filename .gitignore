@@ -25,3 +25,5 @@ ga4-audience-analytics-*.json
 .DS_Store
 .vscode/
 .idea/
+.agents/
+.claude/
