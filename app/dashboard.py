@@ -1,4 +1,8 @@
-"""GA4 Audience & Content Analytics — Interactive 3-Page Streamlit Dashboard.
+"""GA4 Audience & Content Analytics — Interactive 3-Chapter Streamlit Dashboard.
+
+Story structure (every tab follows the same pattern):
+    Chapter header (question + one-line computed answer)
+    -> KPI evidence -> charts with insight headlines -> "So what" callout.
 
 Run locally:
     uv run streamlit run app/dashboard.py
@@ -51,40 +55,56 @@ def toggle_theme() -> None:
 IS_DARK = st.session_state.theme == "dark"
 
 # ---------------------------------------------------------------------------
-# 2. Unified Zinc Design System CSS
+# 2. Design Tokens — single source of truth for CSS *and* Plotly
 # ---------------------------------------------------------------------------
+# Categorical palette validated with the dataviz CVD checker (adjacent ΔE ≥ 10 in both modes).
+# Dark mode uses the same hues re-stepped for the dark surface, not an automatic flip.
+TOKENS = {
+    "light": dict(
+        bg="#ffffff", bg_subtle="#f9fafb", card="#ffffff", card_hover="#f4f4f5",
+        border="#e4e4e7", border_subtle="#f0f0f2", text="#09090b", text_muted="#71717a",
+        text_dim="#a1a1aa", grid="rgba(0,0,0,0.06)", accent="#257de0",
+        good="#16a34a", bad="#dc2626", warn="#d97706",
+        good_bg="rgba(22,163,74,0.08)", bad_bg="rgba(220,38,38,0.08)", warn_bg="rgba(217,119,6,0.08)",
+        accent_bg="rgba(37,125,224,0.10)",
+        shadow="0 1px 3px rgba(0,0,0,0.04), 0 1px 2px rgba(0,0,0,0.03)",
+        series=["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"],
+        seq=["#f5f9ff", "#cce3fd", "#84b9f3", "#338ced", "#1b64be", "#0e3d7e"],
+    ),
+    "dark": dict(
+        bg="#09090b", bg_subtle="#0c0c0f", card="#0c0c0f", card_hover="#131316",
+        border="#1e1e24", border_subtle="#16161a", text="#fafafa", text_muted="#a1a1aa",
+        text_dim="#52525b", grid="rgba(255,255,255,0.07)", accent="#338ced",
+        good="#22c55e", bad="#ef4444", warn="#f59e0b",
+        good_bg="rgba(34,197,94,0.12)", bad_bg="rgba(239,68,68,0.12)", warn_bg="rgba(245,158,11,0.12)",
+        accent_bg="rgba(51,140,237,0.14)",
+        shadow="none",
+        series=["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"],
+        seq=["#111318", "#0e3d7e", "#1b64be", "#338ced", "#84b9f3", "#cce3fd"],
+    ),
+}
+T = TOKENS[st.session_state.theme]
+
 CSS = f"""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
 :root {{
-    --bg: {'#09090b' if IS_DARK else '#ffffff'};
-    --bg-subtle: {'#0c0c0f' if IS_DARK else '#f9fafb'};
-    --card: {'#0c0c0f' if IS_DARK else '#ffffff'};
-    --card-hover: {'#131316' if IS_DARK else '#f4f4f5'};
-    --border: {'#1e1e24' if IS_DARK else '#e4e4e7'};
-    --border-subtle: {'#16161a' if IS_DARK else '#f0f0f2'};
-    --text: {'#fafafa' if IS_DARK else '#09090b'};
-    --text-muted: #71717a;
-    --text-dim: {'#52525b' if IS_DARK else '#a1a1aa'};
-    --accent: #2563eb;
-    --accent-muted: #1d4ed8;
-    --green: {'#22c55e' if IS_DARK else '#16a34a'};
-    --green-muted: {'rgba(34,197,94,0.12)' if IS_DARK else 'rgba(22,163,74,0.08)'};
-    --red: {'#ef4444' if IS_DARK else '#dc2626'};
-    --red-muted: {'rgba(239,68,68,0.12)' if IS_DARK else 'rgba(220,38,38,0.08)'};
-    --amber: {'#f59e0b' if IS_DARK else '#d97706'};
-    --amber-muted: {'rgba(245,158,11,0.12)' if IS_DARK else 'rgba(217,119,6,0.08)'};
-    --shadow: {'none' if IS_DARK else '0 1px 3px rgba(0,0,0,0.04), 0 1px 2px rgba(0,0,0,0.03)'};
+    --bg: {T['bg']}; --bg-subtle: {T['bg_subtle']}; --card: {T['card']}; --card-hover: {T['card_hover']};
+    --border: {T['border']}; --border-subtle: {T['border_subtle']};
+    --text: {T['text']}; --text-muted: {T['text_muted']}; --text-dim: {T['text_dim']};
+    --accent: {T['accent']}; --accent-bg: {T['accent_bg']};
+    --green: {T['good']}; --green-muted: {T['good_bg']};
+    --red: {T['bad']}; --red-muted: {T['bad_bg']};
+    --amber: {T['warn']}; --amber-muted: {T['warn_bg']};
+    --shadow: {T['shadow']};
     --radius: 10px;
 }}
 
 /* Minimal chrome */
 header[data-testid="stHeader"], #MainMenu, footer, [data-testid="stToolbar"],
 [data-testid="stDecoration"], [data-testid="stStatusWidget"], .stDeployButton,
-div[data-testid="stSidebarCollapsedControl"] {{
-    display: none !important;
-}}
+div[data-testid="stSidebarCollapsedControl"] {{ display: none !important; }}
 
 html, body, [data-testid="stAppViewContainer"], [data-testid="stApp"],
 .main, .block-container, section[data-testid="stMain"] {{
@@ -93,284 +113,124 @@ html, body, [data-testid="stAppViewContainer"], [data-testid="stApp"],
     font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif !important;
 }}
 
-.block-container {{
-    padding: 1.75rem 2.25rem 3rem !important;
-    max-width: 1360px !important;
-}}
+.block-container {{ padding: 1.75rem 2.25rem 3rem !important; max-width: 1360px !important; }}
 
-/* Ensure filter dropdowns stack above tables and cards */
-[data-baseweb="select"], [data-baseweb="popover"], [data-testid="stDateInput"] {{
-    position: relative;
-    z-index: 30;
-}}
-
-/* Filter controls theme alignment */
+/* Filters */
+[data-baseweb="select"], [data-baseweb="popover"], [data-testid="stDateInput"] {{ position: relative; z-index: 30; }}
 [data-baseweb="select"] > div, [data-testid="stDateInput"] input {{
-    background-color: var(--card) !important;
-    border-color: var(--border) !important;
-    color: var(--text) !important;
-    border-radius: 8px !important;
-    transition: border-color 0.15s ease, background-color 0.15s ease;
+    background-color: var(--card) !important; border-color: var(--border) !important;
+    color: var(--text) !important; border-radius: 8px !important;
 }}
-
-[data-baseweb="select"] > div:hover {{
-    border-color: var(--accent) !important;
-}}
-
+[data-baseweb="select"] > div:hover {{ border-color: var(--accent) !important; }}
 label[data-testid="stWidgetLabel"] p {{
-    color: var(--text-muted) !important;
-    font-size: 0.76rem !important;
-    font-weight: 500 !important;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
+    color: var(--text-muted) !important; font-size: 0.72rem !important; font-weight: 600 !important;
+    text-transform: uppercase; letter-spacing: 0.05em;
 }}
 
-/* Buttons */
 .stButton > button {{
-    background-color: var(--card) !important;
-    color: var(--text) !important;
-    border: 1px solid var(--border) !important;
-    border-radius: 8px !important;
-    font-size: 0.8rem !important;
-    font-weight: 500 !important;
-    transition: all 0.15s ease !important;
+    background-color: var(--card) !important; color: var(--text) !important;
+    border: 1px solid var(--border) !important; border-radius: 8px !important;
+    font-size: 0.8rem !important; font-weight: 500 !important;
 }}
+.stButton > button:hover {{ background-color: var(--card-hover) !important; border-color: var(--accent) !important; }}
 
-.stButton > button:hover {{
-    background-color: var(--card-hover) !important;
-    border-color: var(--accent) !important;
-}}
-
-/* Pill-style tabs */
+/* Chapter tabs */
 button[data-baseweb="tab"] {{
-    background: transparent !important;
-    color: var(--text-muted) !important;
-    font-size: 0.84rem !important;
-    font-weight: 500 !important;
-    padding: 0.55rem 1.05rem !important;
-    border: 1px solid transparent !important;
-    border-radius: 7px !important;
-    transition: all 0.15s ease !important;
+    background: transparent !important; color: var(--text-muted) !important;
+    font-size: 0.84rem !important; font-weight: 500 !important; padding: 0.55rem 1.05rem !important;
+    border: 1px solid transparent !important; border-radius: 7px !important;
 }}
-
-button[data-baseweb="tab"]:hover {{
-    color: var(--text) !important;
-}}
-
+button[data-baseweb="tab"]:hover {{ color: var(--text) !important; }}
 button[data-baseweb="tab"][aria-selected="true"] {{
-    color: var(--text) !important;
-    background: var(--card) !important;
-    border-color: var(--border) !important;
-    box-shadow: var(--shadow);
+    color: var(--text) !important; background: var(--card) !important;
+    border-color: var(--border) !important; box-shadow: var(--shadow);
 }}
-
-[data-baseweb="tab-highlight"], [data-baseweb="tab-border"] {{
-    display: none !important;
-}}
-
+[data-baseweb="tab-highlight"], [data-baseweb="tab-border"] {{ display: none !important; }}
 [data-baseweb="tab-list"] {{
-    gap: 4px !important;
-    background: var(--bg-subtle) !important;
-    border: 1px solid var(--border) !important;
-    border-radius: 10px !important;
-    padding: 4px !important;
-    margin-bottom: 1rem !important;
+    gap: 4px !important; background: var(--bg-subtle) !important; border: 1px solid var(--border) !important;
+    border-radius: 10px !important; padding: 4px !important; margin-bottom: 1.25rem !important;
 }}
 
-/* Brand Header */
-.brand {{
-    display: flex;
-    align-items: center;
-    gap: 0.7rem;
-}}
-
+/* Brand header */
+.brand {{ display: flex; align-items: center; gap: 0.7rem; }}
 .brand-mark {{
-    width: 30px;
-    height: 30px;
-    border-radius: 8px;
-    background: var(--accent);
-    color: #ffffff;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-weight: 700;
-    font-size: 0.9rem;
+    width: 30px; height: 30px; border-radius: 8px; background: var(--accent); color: #fff;
+    display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.9rem;
 }}
+.brand-name {{ font-size: 1.2rem; font-weight: 700; letter-spacing: -0.02em; color: var(--text); }}
+.brand-sub {{ font-size: 0.78rem; color: var(--text-muted); margin-top: 2px; }}
 
-.brand-name {{
-    font-size: 1.2rem;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    color: var(--text);
+/* Chapter header — the question this tab answers, and the answer */
+.chapter {{ margin: 0.25rem 0 1.1rem; }}
+.chapter-eyebrow {{
+    font-size: 0.7rem; font-weight: 600; color: var(--accent);
+    text-transform: uppercase; letter-spacing: 0.08em;
 }}
+.chapter-question {{ font-size: 1.45rem; font-weight: 700; letter-spacing: -0.02em; color: var(--text); margin-top: 0.2rem; }}
+.chapter-answer {{ font-size: 0.92rem; color: var(--text-muted); margin-top: 0.3rem; max-width: 900px; line-height: 1.5; }}
+.chapter-answer strong {{ color: var(--text); }}
 
-.brand-sub {{
-    font-size: 0.78rem;
-    color: var(--text-muted);
-    margin-top: 2px;
-}}
-
-/* KPI Cards */
+/* KPI cards */
 .metric-card {{
-    background: var(--card);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 1.25rem 1.35rem;
-    box-shadow: var(--shadow);
-    transition: border-color 0.15s ease, transform 0.15s ease;
-    height: 100%;
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 1.15rem 1.3rem; box-shadow: var(--shadow); height: 100%;
 }}
-
-.metric-card:hover {{
-    border-color: var(--accent);
-    transform: translateY(-1px);
-}}
-
-.metric-label {{
-    font-size: 0.76rem;
-    color: var(--text-muted);
-    font-weight: 500;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-}}
-
+.metric-label {{ font-size: 0.72rem; color: var(--text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }}
 .metric-value {{
-    font-family: 'JetBrains Mono', monospace !important;
-    font-size: 1.65rem;
-    font-weight: 600;
-    color: var(--text);
-    letter-spacing: -0.03em;
-    margin-top: 0.3rem;
+    font-family: 'JetBrains Mono', monospace !important; font-size: 1.6rem; font-weight: 600;
+    color: var(--text); letter-spacing: -0.03em; margin-top: 0.3rem;
 }}
-
 .metric-delta {{
-    font-family: 'JetBrains Mono', monospace !important;
-    font-size: 0.72rem;
-    font-weight: 500;
-    margin-top: 0.45rem;
-    padding: 2px 8px;
-    border-radius: 6px;
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
+    font-family: 'JetBrains Mono', monospace !important; font-size: 0.72rem; font-weight: 500;
+    margin-top: 0.45rem; padding: 2px 8px; border-radius: 6px; display: inline-flex; align-items: center; gap: 3px;
 }}
-
 .delta-up {{ color: var(--green); background: var(--green-muted); }}
 .delta-down {{ color: var(--red); background: var(--red-muted); }}
-.delta-warn {{ color: var(--amber); background: var(--amber-muted); }}
 .delta-neutral {{ color: var(--text-muted); background: var(--bg-subtle); }}
 
-/* Chart & Section Cards */
-.chart-wrap {{
-    background: var(--card);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 1.25rem 1.35rem 0.75rem;
-    box-shadow: var(--shadow);
-    margin-bottom: 1rem;
+/* Chart cards: keyed st.container(key="card-...") so the border really wraps the chart */
+div[class*="st-key-card-"] {{
+    background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 1.15rem 1.3rem 0.6rem; box-shadow: var(--shadow); gap: 0.25rem !important;
 }}
+.chart-title {{ font-size: 0.95rem; font-weight: 600; color: var(--text); line-height: 1.35; }}
+.chart-subtitle {{ font-size: 0.75rem; color: var(--text-muted); margin: 0.15rem 0 0.4rem; }}
 
-.chart-title {{
-    font-size: 0.9rem;
-    font-weight: 600;
-    color: var(--text);
-}}
-
-.chart-subtitle {{
-    font-size: 0.75rem;
-    color: var(--text-muted);
-    margin-bottom: 0.75rem;
-}}
-
+/* So-what callout */
 .callout-card {{
-    background: var(--bg-subtle);
-    border: 1px solid var(--border);
-    border-left: 3px solid var(--accent);
-    border-radius: var(--radius);
-    padding: 1.1rem 1.3rem;
-    margin-top: 0.5rem;
-    margin-bottom: 1rem;
-    font-size: 0.83rem;
-    line-height: 1.55;
-    color: var(--text);
+    background: var(--bg-subtle); border: 1px solid var(--border); border-left: 3px solid var(--accent);
+    border-radius: var(--radius); padding: 1.05rem 1.3rem; margin: 0.4rem 0 1rem;
+    font-size: 0.85rem; line-height: 1.6; color: var(--text);
 }}
-
 .callout-title {{
-    font-weight: 600;
-    font-size: 0.85rem;
-    margin-bottom: 0.4rem;
-    color: var(--text);
+    font-weight: 600; font-size: 0.7rem; margin-bottom: 0.45rem; color: var(--accent);
+    text-transform: uppercase; letter-spacing: 0.08em;
 }}
+.callout-card ul {{ margin: 0; padding-left: 1.1rem; }}
+.callout-card li {{ margin-bottom: 0.2rem; }}
 
-/* Styled HTML Tables */
-.table-scroll {{
-    overflow-x: auto;
-}}
-
-.data-table {{
-    width: 100%;
-    border-collapse: separate;
-    border-spacing: 0;
-    font-size: 0.8rem;
-}}
-
+/* Tables */
+.table-scroll {{ overflow-x: auto; padding-bottom: 0.6rem; }}
+.data-table {{ width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.8rem; }}
 .data-table th {{
-    text-align: left;
-    padding: 0.6rem 0.75rem;
-    color: var(--text-muted);
-    font-weight: 600;
-    font-size: 0.7rem;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    border-bottom: 1px solid var(--border);
-    white-space: nowrap;
+    text-align: left; padding: 0.6rem 0.75rem; color: var(--text-muted); font-weight: 600; font-size: 0.7rem;
+    text-transform: uppercase; letter-spacing: 0.04em; border-bottom: 1px solid var(--border); white-space: nowrap;
 }}
+.data-table th.num, .data-table td.num {{ text-align: right; font-family: 'JetBrains Mono', monospace !important; }}
+.data-table td {{ padding: 0.6rem 0.75rem; color: var(--text); border-bottom: 1px solid var(--border-subtle); }}
+.data-table tbody tr:hover td {{ background-color: var(--card-hover); }}
+.data-table tr:last-child td {{ border-bottom: none; }}
+.mono {{ font-family: 'JetBrains Mono', monospace !important; font-size: 0.76rem; }}
+.swatch {{ display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 7px; vertical-align: baseline; }}
 
-.data-table th.num, .data-table td.num {{
-    text-align: right;
-    font-family: 'JetBrains Mono', monospace !important;
-}}
-
-.data-table td {{
-    padding: 0.62rem 0.75rem;
-    color: var(--text);
-    border-bottom: 1px solid var(--border-subtle);
-    transition: background-color 0.12s ease;
-}}
-
-.data-table tbody tr:hover td {{
-    background-color: var(--card-hover);
-}}
-
-.data-table tr:last-child td {{
-    border-bottom: none;
-}}
-
-.mono {{
-    font-family: 'JetBrains Mono', monospace !important;
-    font-size: 0.76rem;
-}}
-
-/* Status Badges */
-.badge {{
-    display: inline-block;
-    padding: 2px 9px;
-    border-radius: 6px;
-    font-size: 0.71rem;
-    font-weight: 500;
-    white-space: nowrap;
-}}
-
+/* Status badges (reserved status colors, always paired with a text label) */
+.badge {{ display: inline-block; padding: 2px 9px; border-radius: 6px; font-size: 0.71rem; font-weight: 500; white-space: nowrap; }}
 .badge-green {{ color: var(--green); background: var(--green-muted); }}
 .badge-red {{ color: var(--red); background: var(--red-muted); }}
 .badge-amber {{ color: var(--amber); background: var(--amber-muted); }}
-.badge-blue {{ color: var(--accent); background: rgba(37,99,235,0.12); }}
+.badge-blue {{ color: var(--accent); background: var(--accent-bg); }}
 
-/* Layout spacing */
 [data-testid="stHorizontalBlock"] {{ gap: 1.1rem !important; }}
-[data-testid="stVerticalBlock"] > div:has(> [data-testid="stHorizontalBlock"]) {{
-    margin-bottom: 0.45rem !important;
-}}
 </style>
 """
 st.markdown(CSS, unsafe_allow_html=True)
@@ -378,54 +238,53 @@ st.markdown(CSS, unsafe_allow_html=True)
 # ---------------------------------------------------------------------------
 # 3. Component & Plotly Helpers
 # ---------------------------------------------------------------------------
-PLOT_PALETTE = [
-    "#2563eb",  # Primary Blue
-    "#0d9488",  # Teal
-    "#d97706",  # Amber
-    "#7c3aed",  # Violet
-    "#e11d48",  # Rose
-    "#059669",  # Emerald
-    "#64748b",  # Slate
-]
 
 
 def get_plot_layout(height: int = 330) -> dict:
-    grid_color = "rgba(255,255,255,0.06)" if IS_DARK else "rgba(0,0,0,0.05)"
-    text_color = "#a1a1aa" if IS_DARK else "#71717a"
+    axis = dict(
+        gridcolor=T["grid"], zerolinecolor=T["grid"], linecolor=T["border"],
+        tickfont=dict(size=10, color=T["text_muted"]), title_font=dict(size=11, color=T["text_muted"]),
+    )
     return dict(
         height=height,
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(family="DM Sans, sans-serif", color=text_color, size=11),
+        font=dict(family="DM Sans, sans-serif", color=T["text_muted"], size=11),
         margin=dict(l=8, r=8, t=12, b=8),
         hovermode="x unified",
+        hoverlabel=dict(bgcolor=T["card"], bordercolor=T["border"], font=dict(color=T["text"], size=11)),
         legend=dict(
-            orientation="h",
-            yanchor="bottom",
-            y=1.02,
-            xanchor="right",
-            x=1,
-            font=dict(size=10.5),
+            orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1,
+            font=dict(size=10.5, color=T["text_muted"]), title_text="",
         ),
-        xaxis=dict(
-            gridcolor=grid_color,
-            zerolinecolor=grid_color,
-            tickfont=dict(size=10, color=text_color),
-        ),
-        yaxis=dict(
-            gridcolor=grid_color,
-            zerolinecolor=grid_color,
-            tickfont=dict(size=10, color=text_color),
-        ),
+        xaxis=dict(axis),
+        yaxis=dict(axis),
+    )
+
+
+def color_map(values: list[str]) -> dict[str, str]:
+    """Fixed entity→color mapping (sorted, from the unfiltered data) so filters never repaint survivors."""
+    # shortcut: >8 entities reuse hues; fold extras into "Other" if a 9th channel/content group appears.
+    return {v: T["series"][i % len(T["series"])] for i, v in enumerate(sorted(values))}
+
+
+def chapter_header(eyebrow: str, question: str, answer_html: str) -> None:
+    st.markdown(
+        f"""
+        <div class="chapter">
+            <div class="chapter-eyebrow">{html.escape(eyebrow)}</div>
+            <div class="chapter-question">{html.escape(question)}</div>
+            <div class="chapter-answer">{answer_html}</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
 
 
 def metric_card(label: str, value: str, delta: str | None = None, delta_type: str = "up") -> None:
     arrow = "↑" if delta_type == "up" else ("↓" if delta_type == "down" else "•")
     delta_html = (
-        f'<div class="metric-delta delta-{delta_type}">{arrow} {html.escape(delta)}</div>'
-        if delta
-        else ""
+        f'<div class="metric-delta delta-{delta_type}">{arrow} {html.escape(delta)}</div>' if delta else ""
     )
     st.markdown(
         f"""
@@ -439,18 +298,43 @@ def metric_card(label: str, value: str, delta: str | None = None, delta_type: st
     )
 
 
-def render_chart_card(title: str, subtitle: str, fig: go.Figure) -> None:
-    with st.container():
-        st.markdown(
-            f"""
-            <div class="chart-wrap">
-                <div class="chart-title">{html.escape(title)}</div>
-                <div class="chart-subtitle">{html.escape(subtitle)}</div>
-            """,
-            unsafe_allow_html=True,
-        )
-        st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
-        st.markdown("</div>", unsafe_allow_html=True)
+def _card_header(key: str, title: str, subtitle: str):
+    box = st.container(key=f"card-{key}")
+    box.markdown(
+        f'<div class="chart-title">{html.escape(title)}</div>'
+        f'<div class="chart-subtitle">{html.escape(subtitle)}</div>',
+        unsafe_allow_html=True,
+    )
+    return box
+
+
+def render_chart_card(key: str, title: str, subtitle: str, fig: go.Figure) -> None:
+    """Title is the insight headline (what to conclude); subtitle says how to read the chart."""
+    _card_header(key, title, subtitle).plotly_chart(fig, width="stretch", config={"displayModeBar": False})
+
+
+def render_table_card(key: str, title: str, subtitle: str, headers: list[tuple[str, bool]], rows: list[list[str]]) -> None:
+    """headers: (label, is_numeric). Cells are pre-escaped HTML strings."""
+    th = "".join(f'<th class="num">{h}</th>' if num else f"<th>{h}</th>" for h, num in headers)
+    body = "".join(
+        "<tr>" + "".join(
+            f'<td class="num">{c}</td>' if headers[i][1] else f"<td>{c}</td>" for i, c in enumerate(r)
+        ) + "</tr>"
+        for r in rows
+    )
+    _card_header(key, title, subtitle).markdown(
+        f'<div class="table-scroll"><table class="data-table"><thead><tr>{th}</tr></thead>'
+        f"<tbody>{body}</tbody></table></div>",
+        unsafe_allow_html=True,
+    )
+
+
+def so_what(title: str, bullets: list[str]) -> None:
+    items = "".join(f"<li>{b}</li>" for b in bullets)
+    st.markdown(
+        f'<div class="callout-card"><div class="callout-title">{html.escape(title)}</div><ul>{items}</ul></div>',
+        unsafe_allow_html=True,
+    )
 
 
 def engagement_badge(rate: float) -> str:
@@ -460,6 +344,10 @@ def engagement_badge(rate: float) -> str:
     if rate >= 0.55:
         return f'<span class="badge badge-amber">{pct}</span>'
     return f'<span class="badge badge-red">{pct}</span>'
+
+
+def swatch(name: str, cmap: dict[str, str]) -> str:
+    return f'<span class="swatch" style="background:{cmap.get(name, T["text_dim"])}"></span><strong>{html.escape(name)}</strong>'
 
 
 # ---------------------------------------------------------------------------
@@ -509,26 +397,16 @@ max_dt = df_channel_all["event_date"].max().date()
 all_channels = sorted(df_channel_all["channel_group"].dropna().unique().tolist())
 all_devices = sorted(df_channel_all["device_category"].dropna().unique().tolist())
 
+CHANNEL_COLORS = color_map(all_channels)
+CONTENT_COLORS = color_map(df_content_all["content_group"].dropna().unique().tolist())
+
 f_col1, f_col2, f_col3 = st.columns([2.4, 3.8, 2.8])
 with f_col1:
-    date_selection = st.date_input(
-        "Date Range",
-        value=(min_dt, max_dt),
-        min_value=min_dt,
-        max_value=max_dt,
-    )
+    date_selection = st.date_input("Date Range", value=(min_dt, max_dt), min_value=min_dt, max_value=max_dt)
 with f_col2:
-    selected_channels = st.multiselect(
-        "Acquisition Channel",
-        options=all_channels,
-        default=all_channels,
-    )
+    selected_channels = st.multiselect("Acquisition Channel", options=all_channels, default=all_channels)
 with f_col3:
-    selected_devices = st.multiselect(
-        "Device Category",
-        options=all_devices,
-        default=all_devices,
-    )
+    selected_devices = st.multiselect("Device Category", options=all_devices, default=all_devices)
 
 if isinstance(date_selection, tuple) and len(date_selection) == 2:
     start_dt, end_dt = date_selection
@@ -540,7 +418,6 @@ if not selected_channels:
 if not selected_devices:
     selected_devices = all_devices
 
-# Apply filters
 df_channel = df_channel_all[
     (df_channel_all["event_date"].dt.date >= start_dt)
     & (df_channel_all["event_date"].dt.date <= end_dt)
@@ -549,8 +426,7 @@ df_channel = df_channel_all[
 ].copy()
 
 df_content = df_content_all[
-    (df_content_all["event_date"].dt.date >= start_dt)
-    & (df_content_all["event_date"].dt.date <= end_dt)
+    (df_content_all["event_date"].dt.date >= start_dt) & (df_content_all["event_date"].dt.date <= end_dt)
 ].copy()
 
 df_funnel = df_funnel_all[
@@ -567,31 +443,53 @@ if df_channel.empty:
 date_label = f"{start_dt.strftime('%b %d, %Y')} – {end_dt.strftime('%b %d, %Y')}"
 
 # ---------------------------------------------------------------------------
-# 6. Navigation Tabs (3 Pages)
+# 6. Shared aggregates (used across chapters so numbers always agree)
+# ---------------------------------------------------------------------------
+total_sessions = int(df_channel["sessions"].sum())
+total_users = int(df_channel["users"].sum())
+total_engaged = int(df_channel["engaged_sessions"].sum())
+total_conversions = int(df_channel["conversions"].sum())
+total_eng_sec = float(df_channel["total_engagement_time_sec"].sum())
+eng_rate = total_engaged / total_sessions if total_sessions else 0.0
+avg_eng_sec = total_eng_sec / total_sessions if total_sessions else 0.0
+conv_rate = total_conversions / total_sessions if total_sessions else 0.0
+
+ch_summary = (
+    df_channel.groupby("channel_group", as_index=False)
+    .agg(
+        sessions=("sessions", "sum"),
+        users=("users", "sum"),
+        new_users=("new_users", "sum"),
+        engaged_sessions=("engaged_sessions", "sum"),
+        total_eng_sec=("total_engagement_time_sec", "sum"),
+        page_views=("page_views", "sum"),
+        conversions=("conversions", "sum"),
+    )
+    .sort_values("sessions", ascending=False)
+)
+_sess = ch_summary["sessions"].clip(lower=1)
+ch_summary["share"] = ch_summary["sessions"] / max(total_sessions, 1)
+ch_summary["eng_rate"] = ch_summary["engaged_sessions"] / _sess
+ch_summary["avg_sec"] = ch_summary["total_eng_sec"] / _sess
+ch_summary["conv_rate"] = ch_summary["conversions"] / _sess
+ch_summary["new_share"] = ch_summary["new_users"] / ch_summary["users"].clip(lower=1)
+ch_summary["pages_per_sess"] = ch_summary["page_views"] / _sess
+
+top_channel = ch_summary.iloc[0]
+best_conv = ch_summary[ch_summary["sessions"] >= 500].sort_values("conv_rate", ascending=False)
+best_conv = best_conv.iloc[0] if not best_conv.empty else top_channel
+
+# ---------------------------------------------------------------------------
+# 7. Chapter Tabs
 # ---------------------------------------------------------------------------
 tab_exec, tab_acq, tab_content = st.tabs(
-    [
-        "Executive Overview & Benchmarks",
-        "Acquisition, SEO & Discovery",
-        "Content, Funnel & Retention",
-    ]
+    ["1 · Reach", "2 · Acquisition", "3 · Engagement & Retention"]
 )
 
 # ===========================================================================
-# TAB 1: Executive Overview & Benchmarks
+# CHAPTER 1: Reach — how big is the audience, and is it growing?
 # ===========================================================================
 with tab_exec:
-    total_sessions = int(df_channel["sessions"].sum())
-    total_users = int(df_channel["users"].sum())
-    total_engaged = int(df_channel["engaged_sessions"].sum())
-    total_conversions = int(df_channel["conversions"].sum())
-    total_eng_sec = float(df_channel["total_engagement_time_sec"].sum())
-
-    eng_rate = total_engaged / total_sessions if total_sessions else 0.0
-    avg_eng_sec = total_eng_sec / total_sessions if total_sessions else 0.0
-    conv_rate = total_conversions / total_sessions if total_sessions else 0.0
-
-    # Compare second half vs first half of selected window for intuitive trend deltas
     daily_ts = compute_daily_anomalies(df_channel)
     mid_idx = max(len(daily_ts) // 2, 1)
     first_half = daily_ts.iloc[:mid_idx]
@@ -606,356 +504,223 @@ with tab_exec:
         pct = ((curr - prev) / prev) * 100.0
         return (f"{pct:+.1f}% vs. prior half", "up" if pct >= 0 else "down")
 
-    s_delta, s_type = _period_delta(
-        float(second_half["sessions"].mean()) if not second_half.empty else 0.0,
-        float(first_half["sessions"].mean()) if not first_half.empty else 0.0,
-    )
+    s_curr = float(second_half["sessions"].mean()) if not second_half.empty else 0.0
+    s_prev = float(first_half["sessions"].mean()) if not first_half.empty else 0.0
+    s_delta, s_type = _period_delta(s_curr, s_prev)
     e1 = first_half["engaged_sessions"].sum() / max(first_half["sessions"].sum(), 1)
     e2 = second_half["engaged_sessions"].sum() / max(second_half["sessions"].sum(), 1)
     e_delta, e_type = _period_delta(float(e2), float(e1), is_pp=True)
-
     c1_r = first_half["conversions"].sum() / max(first_half["sessions"].sum(), 1)
     c2_r = second_half["conversions"].sum() / max(second_half["sessions"].sum(), 1)
     c_delta, c_type = _period_delta(float(c2_r), float(c1_r), is_pp=True)
 
+    anomalies = daily_ts[daily_ts["is_anomaly"]]
+    peak_day = daily_ts.loc[daily_ts["sessions"].idxmax()]
+    trend_word = "grew" if s_curr >= s_prev else "declined"
+    trend_pct = abs((s_curr - s_prev) / s_prev * 100) if s_prev else 0.0
+
+    chapter_header(
+        "Chapter 1 · Reach",
+        "How big is our audience, and is it growing?",
+        f"<strong>{total_sessions:,}</strong> sessions from <strong>{total_users:,}</strong> users in {date_label}. "
+        f"Average daily traffic <strong>{trend_word} {trend_pct:.1f}%</strong> in the second half of the window, "
+        f"with <strong>{eng_rate * 100:.1f}%</strong> of sessions engaged.",
+    )
+
     k1, k2, k3, k4, k5 = st.columns(5)
     with k1:
-        metric_card("Total Sessions", f"{total_sessions:,}", delta=s_delta, delta_type=s_type)
+        metric_card("Sessions", f"{total_sessions:,}", delta=s_delta, delta_type=s_type)
     with k2:
-        metric_card("Daily Active Users", f"{total_users:,}", delta=date_label, delta_type="neutral")
+        metric_card("Users", f"{total_users:,}", delta="Sum of daily users", delta_type="neutral")
     with k3:
         metric_card("Engagement Rate", f"{eng_rate * 100:.1f}%", delta=e_delta, delta_type=e_type)
     with k4:
-        metric_card(
-            "Avg Engagement",
-            f"{avg_eng_sec:.1f}s",
-            delta=f"{total_engaged:,} engaged",
-            delta_type="neutral",
-        )
+        metric_card("Avg Engagement", f"{avg_eng_sec:.1f}s", delta=f"{total_engaged:,} engaged", delta_type="neutral")
     with k5:
-        metric_card(
-            "Conversion Rate",
-            f"{conv_rate * 100:.2f}%",
-            delta=c_delta,
-            delta_type=c_type,
-        )
+        metric_card("Conversion Rate", f"{conv_rate * 100:.2f}%", delta=c_delta, delta_type=c_type)
 
-    # Daily Sessions vs Rolling Benchmarks + Anomaly Markers
-    anomalies = daily_ts[daily_ts["is_anomaly"] == True]  # noqa: E712
+    st.write("")
 
+    # Sessions = the story (accent); benchmarks = context (neutral grays); anomalies = status red.
     fig_ts = go.Figure()
-    fig_ts.add_trace(
-        go.Scatter(
-            x=daily_ts["event_date"],
-            y=daily_ts["sessions"],
-            mode="lines",
-            name="Daily Sessions",
-            line=dict(color="#2563eb", width=2.2),
-            fill="tozeroy",
-            fillcolor="rgba(37,99,235,0.08)",
-            hovertemplate="%{x|%b %d, %Y}<br>Sessions: %{y:,}<extra></extra>",
-        )
-    )
-    fig_ts.add_trace(
-        go.Scatter(
-            x=daily_ts["event_date"],
-            y=daily_ts["sessions_7d_ma"],
-            mode="lines",
-            name="7-Day Moving Avg",
-            line=dict(color="#0d9488", width=2, dash="dash"),
-            hovertemplate="7d MA: %{y:,.1f}<extra></extra>",
-        )
-    )
-    fig_ts.add_trace(
-        go.Scatter(
-            x=daily_ts["event_date"],
-            y=daily_ts["sessions_28d_baseline"],
-            mode="lines",
-            name="28-Day Baseline",
-            line=dict(color="#d97706", width=1.6, dash="dot"),
-            hovertemplate="28d Baseline: %{y:,.1f}<extra></extra>",
-        )
-    )
+    fig_ts.add_trace(go.Scatter(
+        x=daily_ts["event_date"], y=daily_ts["sessions"], mode="lines", name="Daily sessions",
+        line=dict(color=T["accent"], width=2), fill="tozeroy", fillcolor=T["accent_bg"],
+        hovertemplate="Sessions: %{y:,}<extra></extra>",
+    ))
+    fig_ts.add_trace(go.Scatter(
+        x=daily_ts["event_date"], y=daily_ts["sessions_7d_ma"], mode="lines", name="7-day avg",
+        line=dict(color=T["text_muted"], width=2), hovertemplate="7-day avg: %{y:,.0f}<extra></extra>",
+    ))
+    fig_ts.add_trace(go.Scatter(
+        x=daily_ts["event_date"], y=daily_ts["sessions_28d_baseline"], mode="lines", name="28-day baseline",
+        line=dict(color=T["text_dim"], width=1.5, dash="dot"), hovertemplate="28-day baseline: %{y:,.0f}<extra></extra>",
+    ))
     if not anomalies.empty:
-        fig_ts.add_trace(
-            go.Scatter(
-                x=anomalies["event_date"],
-                y=anomalies["sessions"],
-                mode="markers",
-                name="Anomaly (|z| > 2σ)",
-                marker=dict(color="#dc2626", size=9, line=dict(color="#ffffff", width=1.5)),
-                customdata=anomalies["z_score"],
-                hovertemplate="%{x|%b %d, %Y}<br>Anomaly Sessions: %{y:,}<br>z-score: %{customdata:+.2f}<extra></extra>",
-            )
-        )
-    fig_ts.update_layout(**get_plot_layout(height=350))
-    fig_ts.update_xaxes(tickformat="%b %d, %Y")
-    fig_ts.update_yaxes(title_text="Sessions")
-
+        fig_ts.add_trace(go.Scatter(
+            x=anomalies["event_date"], y=anomalies["sessions"], mode="markers", name="Anomaly (|z| > 2σ)",
+            marker=dict(color=T["bad"], size=9, line=dict(color=T["card"], width=2)),
+            customdata=anomalies["z_score"],
+            hovertemplate="Anomaly · z = %{customdata:+.2f}<extra></extra>",
+        ))
+    fig_ts.add_annotation(
+        x=peak_day["event_date"], y=peak_day["sessions"], text=f"Peak · {int(peak_day['sessions']):,}",
+        showarrow=True, arrowhead=0, arrowcolor=T["text_dim"], ax=0, ay=-28,
+        font=dict(size=10, color=T["text"]), bgcolor=T["card"], bordercolor=T["border"], borderpad=3,
+    )
+    fig_ts.update_layout(**get_plot_layout(height=360))
+    fig_ts.update_xaxes(tickformat="%b %d", hoverformat="%a, %b %d, %Y")
+    fig_ts.update_yaxes(title_text=None, rangemode="tozero")
     render_chart_card(
-        "Daily Sessions vs. Rolling Benchmarks & ±2σ Anomalies",
-        f"Filtered window: {date_label} · {len(anomalies)} anomaly day(s) detected against 14-day trailing baseline",
+        "ts",
+        f"Daily traffic peaked on {peak_day['event_date'].strftime('%b %d')} — "
+        f"{len(anomalies)} day(s) broke the ±2σ alert band",
+        "Daily sessions vs. 7-day and 28-day benchmarks · red dots = days outside the trailing 14-day ±2σ band",
         fig_ts,
     )
 
-    # Bottom row: Weekly Channel Mix + Channel Summary Table
     col_mix, col_tbl = st.columns([1.25, 1.0])
     with col_mix:
         df_weekly = df_channel.copy()
-        df_weekly["week_start"] = (
-            df_weekly["event_date"] - pd.to_timedelta(df_weekly["event_date"].dt.day_of_week, unit="D")
-        )
-        weekly_mix = (
-            df_weekly.groupby(["week_start", "channel_group"], as_index=False)["sessions"].sum()
-        )
+        df_weekly["week_start"] = df_weekly["event_date"] - pd.to_timedelta(df_weekly["event_date"].dt.day_of_week, unit="D")
+        weekly_mix = df_weekly.groupby(["week_start", "channel_group"], as_index=False)["sessions"].sum()
         fig_mix = px.area(
-            weekly_mix,
-            x="week_start",
-            y="sessions",
-            color="channel_group",
-            color_discrete_sequence=PLOT_PALETTE,
+            weekly_mix, x="week_start", y="sessions", color="channel_group",
+            color_discrete_map=CHANNEL_COLORS,
+            category_orders={"channel_group": ch_summary["channel_group"].tolist()},
         )
-        fig_mix.update_layout(**get_plot_layout(height=320))
-        fig_mix.update_xaxes(tickformat="%b %d, %Y", title_text=None)
-        fig_mix.update_yaxes(title_text="Weekly Sessions")
+        fig_mix.update_traces(line=dict(width=1, color=T["card"]), hovertemplate="%{y:,}")
+        fig_mix.update_layout(**get_plot_layout(height=330))
+        fig_mix.update_xaxes(tickformat="%b %d", title_text=None, hoverformat="Week of %b %d")
+        fig_mix.update_yaxes(title_text=None)
         render_chart_card(
-            "Weekly Acquisition Mix by Channel",
-            "Volume distribution across standardized GA4 channel groupings",
+            "mix",
+            f"{top_channel['channel_group']} drives {top_channel['share'] * 100:.0f}% of all sessions",
+            "Weekly sessions stacked by acquisition channel (largest at the bottom)",
             fig_mix,
         )
 
     with col_tbl:
-        ch_summary = (
-            df_channel.groupby("channel_group", as_index=False)
-            .agg(
-                sessions=("sessions", "sum"),
-                engaged_sessions=("engaged_sessions", "sum"),
-                total_eng_sec=("total_engagement_time_sec", "sum"),
-                conversions=("conversions", "sum"),
-            )
-            .sort_values("sessions", ascending=False)
-        )
-        ch_summary["eng_rate"] = ch_summary["engaged_sessions"] / ch_summary["sessions"].clip(lower=1)
-        ch_summary["avg_sec"] = ch_summary["total_eng_sec"] / ch_summary["sessions"].clip(lower=1)
-        ch_summary["conv_rate"] = ch_summary["conversions"] / ch_summary["sessions"].clip(lower=1)
-
-        rows_html = []
-        for r in ch_summary.itertuples(index=False):
-            rows_html.append(
-                f"<tr>"
-                f"<td><strong>{html.escape(str(r.channel_group))}</strong></td>"
-                f'<td class="num">{int(r.sessions):,}</td>'
-                f'<td class="num">{engagement_badge(float(r.eng_rate))}</td>'
-                f'<td class="num">{float(r.avg_sec):.1f}s</td>'
-                f'<td class="num">{float(r.conv_rate) * 100:.2f}%</td>'
-                f"</tr>"
-            )
-
-        st.markdown(
-            f"""
-            <div class="chart-wrap">
-                <div class="chart-title">Channel Performance Summary</div>
-                <div class="chart-subtitle">Weighted rates recomputed dynamically across the selected filters</div>
-                <div class="table-scroll">
-                    <table class="data-table">
-                        <thead>
-                            <tr>
-                                <th>Channel</th>
-                                <th class="num">Sessions</th>
-                                <th class="num">Engaged %</th>
-                                <th class="num">Avg Time</th>
-                                <th class="num">Conv %</th>
-                            </tr>
-                        </thead>
-                        <tbody>{''.join(rows_html)}</tbody>
-                    </table>
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
+        render_table_card(
+            "ch-summary",
+            "Channel scorecard",
+            "Weighted rates recomputed across the selected filters",
+            [("Channel", False), ("Sessions", True), ("Engaged", True), ("Avg time", True), ("Conv.", True)],
+            [
+                [
+                    swatch(str(r.channel_group), CHANNEL_COLORS),
+                    f"{int(r.sessions):,}",
+                    engagement_badge(float(r.eng_rate)),
+                    f"{float(r.avg_sec):.1f}s",
+                    f"{float(r.conv_rate) * 100:.2f}%",
+                ]
+                for r in ch_summary.itertuples(index=False)
+            ],
         )
 
-    # Automated Insights Callout
-    top_channel = ch_summary.iloc[0]
-    best_conv = ch_summary[ch_summary["sessions"] >= 500].sort_values(
-        "conv_rate", ascending=False
-    )
-    best_conv_name = best_conv.iloc[0]["channel_group"] if not best_conv.empty else top_channel["channel_group"]
-    best_conv_rate = float(best_conv.iloc[0]["conv_rate"]) if not best_conv.empty else float(top_channel["conv_rate"])
-    peak_day = daily_ts.loc[daily_ts["sessions"].idxmax()]
-
-    st.markdown(
-        f"""
-        <div class="callout-card">
-            <div class="callout-title">Key Takeaways &amp; Recommended Actions</div>
-            • <strong>Top Acquisition Driver:</strong> <strong>{html.escape(str(top_channel['channel_group']))}</strong> generated
-              <span class="mono">{int(top_channel['sessions']):,}</span> sessions ({int(top_channel['sessions']) / max(total_sessions, 1) * 100:.1f}% share)
-              at a <span class="mono">{float(top_channel['eng_rate']) * 100:.1f}%</span> engagement rate.<br/>
-            • <strong>Highest-Converting Major Channel:</strong> <strong>{html.escape(str(best_conv_name))}</strong> leads conversion efficiency at
-              <span class="mono">{best_conv_rate * 100:.2f}%</span>.<br/>
-            • <strong>Traffic Peak &amp; Monitoring:</strong> Peak volume occurred on
-              <strong>{peak_day['event_date'].strftime('%b %d, %Y')}</strong> (<span class="mono">{int(peak_day['sessions']):,}</span> sessions),
-              with <strong>{len(anomalies)}</strong> day(s) exceeding the trailing ±2σ alert band.
-        </div>
-        """,
-        unsafe_allow_html=True,
+    so_what(
+        "So what",
+        [
+            f"<strong>{html.escape(str(top_channel['channel_group']))}</strong> is the volume engine "
+            f"(<span class='mono'>{int(top_channel['sessions']):,}</span> sessions, "
+            f"<span class='mono'>{top_channel['share'] * 100:.1f}%</span> share) — protect it.",
+            f"<strong>{html.escape(str(best_conv['channel_group']))}</strong> converts best among major channels at "
+            f"<span class='mono'>{float(best_conv['conv_rate']) * 100:.2f}%</span> — the strongest case for more investment.",
+            f"Investigate the <strong>{len(anomalies)}</strong> anomaly day(s) for campaigns, outages, or tracking changes "
+            "before reading trends into them.",
+        ],
     )
 
 # ===========================================================================
-# TAB 2: Acquisition, SEO & Discovery
+# CHAPTER 2: Acquisition — where do visitors come from, and on what device?
 # ===========================================================================
 with tab_acq:
+    dev_summary = (
+        df_channel.groupby("device_category", as_index=False)
+        .agg(sessions=("sessions", "sum"), engaged_sessions=("engaged_sessions", "sum"), conversions=("conversions", "sum"))
+        .sort_values("sessions", ascending=True)
+    )
+    dev_summary["eng_rate"] = dev_summary["engaged_sessions"] / dev_summary["sessions"].clip(lower=1)
+    dev_summary["share"] = dev_summary["sessions"] / max(total_sessions, 1)
+    top_dev = dev_summary.iloc[-1]
+    newest = ch_summary[ch_summary["sessions"] >= 500].sort_values("new_share", ascending=False)
+    newest = newest.iloc[0] if not newest.empty else top_channel
+
+    chapter_header(
+        "Chapter 2 · Acquisition",
+        "Where do our visitors come from?",
+        f"<strong>{html.escape(str(top_channel['channel_group']))}</strong> brings the most traffic, "
+        f"<strong>{html.escape(str(newest['channel_group']))}</strong> brings the most new users "
+        f"({newest['new_share'] * 100:.0f}% new), and <strong>{top_dev['share'] * 100:.0f}%</strong> of sessions "
+        f"happen on <strong>{html.escape(str(top_dev['device_category']).lower())}</strong>.",
+    )
+
     acq_left, acq_right = st.columns([1.35, 1.0])
-
     with acq_left:
-        acq_tbl = (
-            df_channel.groupby("channel_group", as_index=False)
-            .agg(
-                sessions=("sessions", "sum"),
-                users=("users", "sum"),
-                new_users=("new_users", "sum"),
-                engaged_sessions=("engaged_sessions", "sum"),
-                page_views=("page_views", "sum"),
-                conversions=("conversions", "sum"),
-            )
-            .sort_values("sessions", ascending=False)
-        )
-        acq_tbl["new_share"] = acq_tbl["new_users"] / acq_tbl["users"].clip(lower=1)
-        acq_tbl["eng_rate"] = acq_tbl["engaged_sessions"] / acq_tbl["sessions"].clip(lower=1)
-        acq_tbl["pages_per_sess"] = acq_tbl["page_views"] / acq_tbl["sessions"].clip(lower=1)
-        acq_tbl["conv_rate"] = acq_tbl["conversions"] / acq_tbl["sessions"].clip(lower=1)
-
-        acq_rows = []
-        for r in acq_tbl.itertuples(index=False):
-            acq_rows.append(
-                f"<tr>"
-                f"<td><strong>{html.escape(str(r.channel_group))}</strong></td>"
-                f'<td class="num">{int(r.sessions):,}</td>'
-                f'<td class="num">{float(r.new_share) * 100:.1f}%</td>'
-                f'<td class="num">{engagement_badge(float(r.eng_rate))}</td>'
-                f'<td class="num">{float(r.pages_per_sess):.2f}</td>'
-                f'<td class="num">{float(r.conv_rate) * 100:.2f}%</td>'
-                f"</tr>"
-            )
-
-        st.markdown(
-            f"""
-            <div class="chart-wrap">
-                <div class="chart-title">Acquisition Channel Matrix</div>
-                <div class="chart-subtitle">Volume, new-audience share, depth, and conversion efficiency</div>
-                <div class="table-scroll">
-                    <table class="data-table">
-                        <thead>
-                            <tr>
-                                <th>Channel Group</th>
-                                <th class="num">Sessions</th>
-                                <th class="num">New Users %</th>
-                                <th class="num">Engaged %</th>
-                                <th class="num">Pages / Sess</th>
-                                <th class="num">Conv %</th>
-                            </tr>
-                        </thead>
-                        <tbody>{''.join(acq_rows)}</tbody>
-                    </table>
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
+        # Horizontal bars in channel color: one measure, one axis, ranked.
+        ch_sorted = ch_summary.sort_values("sessions", ascending=True)
+        fig_ch = go.Figure(go.Bar(
+            y=ch_sorted["channel_group"], x=ch_sorted["sessions"], orientation="h",
+            marker=dict(color=[CHANNEL_COLORS[c] for c in ch_sorted["channel_group"]], cornerradius=4),
+            text=[f"{s:,} · {r * 100:.2f}% conv." for s, r in zip(ch_sorted["sessions"], ch_sorted["conv_rate"])],
+            textposition="outside", textfont=dict(size=10, color=T["text_muted"]), cliponaxis=False,
+            hovertemplate="%{y}<br>Sessions: %{x:,}<extra></extra>",
+        ))
+        ch_layout = get_plot_layout(height=330)
+        ch_layout["hovermode"] = "closest"
+        ch_layout["showlegend"] = False
+        ch_layout["margin"] = dict(l=8, r=110, t=8, b=8)
+        ch_layout["xaxis"]["showgrid"] = False
+        ch_layout["xaxis"]["showticklabels"] = False
+        fig_ch.update_layout(**ch_layout, bargap=0.35)
+        render_chart_card(
+            "ch-bars",
+            "Sessions by channel",
+            "Ranked by volume · label shows sessions and conversion rate",
+            fig_ch,
         )
 
     with acq_right:
-        dev_summary = (
-            df_channel.groupby("device_category", as_index=False)
-            .agg(
-                sessions=("sessions", "sum"),
-                engaged_sessions=("engaged_sessions", "sum"),
-                conversions=("conversions", "sum"),
-            )
-            .sort_values("sessions", ascending=False)
-        )
-        dev_summary["eng_rate"] = dev_summary["engaged_sessions"] / dev_summary["sessions"].clip(lower=1)
-
-        fig_dev = go.Figure()
-        fig_dev.add_trace(
-            go.Bar(
-                x=dev_summary["device_category"].str.title(),
-                y=dev_summary["sessions"],
-                name="Sessions",
-                marker_color="#2563eb",
-                hovertemplate="%{x}<br>Sessions: %{y:,}<extra></extra>",
-            )
-        )
-        fig_dev.add_trace(
-            go.Scatter(
-                x=dev_summary["device_category"].str.title(),
-                y=dev_summary["eng_rate"] * 100.0,
-                name="Engagement Rate (%)",
-                yaxis="y2",
-                mode="lines+markers",
-                line=dict(color="#0d9488", width=2.4),
-                marker=dict(size=8),
-                hovertemplate="%{x}<br>Engagement Rate: %{y:.1f}%<extra></extra>",
-            )
-        )
-        dev_layout = get_plot_layout(height=300)
-        dev_layout["yaxis"]["title"] = "Sessions"
-        dev_layout["yaxis2"] = dict(
-            title="Engagement Rate (%)",
-            overlaying="y",
-            side="right",
-            range=[0, 100],
-            showgrid=False,
-            tickfont=dict(size=10, color="#0d9488"),
-        )
-        fig_dev.update_layout(**dev_layout)
+        # Replaces the old dual-axis chart: sessions as bars, engagement rate as the label.
+        fig_dev = go.Figure(go.Bar(
+            y=dev_summary["device_category"].str.title(), x=dev_summary["sessions"], orientation="h",
+            marker=dict(color=T["accent"], cornerradius=4),
+            text=[f"{s * 100:.0f}% of sessions · {e * 100:.0f}% engaged" for s, e in zip(dev_summary["share"], dev_summary["eng_rate"])],
+            textposition="outside", textfont=dict(size=10, color=T["text_muted"]), cliponaxis=False,
+            hovertemplate="%{y}<br>Sessions: %{x:,}<extra></extra>",
+        ))
+        dev_layout = get_plot_layout(height=330)
+        dev_layout["hovermode"] = "closest"
+        dev_layout["showlegend"] = False
+        dev_layout["margin"] = dict(l=8, r=170, t=8, b=8)
+        dev_layout["xaxis"]["showgrid"] = False
+        dev_layout["xaxis"]["showticklabels"] = False
+        fig_dev.update_layout(**dev_layout, bargap=0.45)
         render_chart_card(
-            "Device Mix & Engagement Split",
-            "Sessions (bars) vs. weighted engagement rate (line)",
+            "dev",
+            f"{str(top_dev['device_category']).title()} dominates traffic",
+            "Sessions by device · label shows share of sessions and engagement rate",
             fig_dev,
         )
 
-        # Live Statistical Two-Proportion Z-Test (Desktop vs. Mobile)
-        dev_idx = dev_summary.set_index("device_category")
-        if "desktop" in dev_idx.index and "mobile" in dev_idx.index:
-            z_eng = two_proportion_z_test(
-                int(dev_idx.loc["desktop", "engaged_sessions"]),
-                int(dev_idx.loc["desktop", "sessions"]),
-                int(dev_idx.loc["mobile", "engaged_sessions"]),
-                int(dev_idx.loc["mobile", "sessions"]),
-            )
-            z_conv = two_proportion_z_test(
-                int(dev_idx.loc["desktop", "conversions"]),
-                int(dev_idx.loc["desktop", "sessions"]),
-                int(dev_idx.loc["mobile", "conversions"]),
-                int(dev_idx.loc["mobile", "sessions"]),
-            )
-            if z_eng and z_conv:
-                sig_eng = (
-                    '<span class="badge badge-green">Statistically Significant</span>'
-                    if z_eng["significant"]
-                    else '<span class="badge badge-amber">Not Significant</span>'
-                )
-                sig_conv = (
-                    '<span class="badge badge-green">Statistically Significant</span>'
-                    if z_conv["significant"]
-                    else '<span class="badge badge-amber">Not Significant</span>'
-                )
-                st.markdown(
-                    f"""
-                    <div class="callout-card">
-                        <div class="callout-title">Desktop vs. Mobile Hypothesis Test (Two-Proportion Z-Test)</div>
-                        • <strong>Engagement Rate:</strong> Desktop <span class="mono">{z_eng['p1']*100:.2f}%</span> vs. Mobile
-                          <span class="mono">{z_eng['p2']*100:.2f}%</span> (<span class="mono">{z_eng['diff_pp']:+.2f} pp</span>,
-                          p=<span class="mono">{z_eng['p_value']:.3g}</span>) {sig_eng}<br/>
-                        • <strong>Conversion Rate:</strong> Desktop <span class="mono">{z_conv['p1']*100:.2f}%</span> vs. Mobile
-                          <span class="mono">{z_conv['p2']*100:.2f}%</span> (<span class="mono">{z_conv['diff_pp']:+.2f} pp</span>,
-                          p=<span class="mono">{z_conv['p_value']:.3g}</span>) {sig_conv}
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
+    render_table_card(
+        "acq-matrix",
+        "Acquisition channel matrix",
+        "Volume, new-audience share, depth and conversion efficiency per channel",
+        [("Channel", False), ("Sessions", True), ("New users", True), ("Engaged", True), ("Pages / sess", True), ("Conv.", True)],
+        [
+            [
+                swatch(str(r.channel_group), CHANNEL_COLORS),
+                f"{int(r.sessions):,}",
+                f"{float(r.new_share) * 100:.1f}%",
+                engagement_badge(float(r.eng_rate)),
+                f"{float(r.pages_per_sess):.2f}",
+                f"{float(r.conv_rate) * 100:.2f}%",
+            ]
+            for r in ch_summary.itertuples(index=False)
+        ],
+    )
 
-    # Top 15 Landing Pages Table
     landing_df = (
         df_content[df_content["entrances"] > 0]
         .groupby(["page_path", "content_group"], as_index=False)
@@ -972,201 +737,208 @@ with tab_acq:
     landing_df["exit_rate"] = landing_df["exits"] / landing_df["page_views"].clip(lower=1)
     landing_df["avg_sec"] = landing_df["total_eng_sec"] / landing_df["page_views"].clip(lower=1)
 
-    lp_rows = []
-    for r in landing_df.itertuples(index=False):
-        lp_rows.append(
-            f"<tr>"
-            f'<td class="mono">{html.escape(str(r.page_path))}</td>'
-            f'<td><span class="badge badge-blue">{html.escape(str(r.content_group))}</span></td>'
-            f'<td class="num">{int(r.entrances):,}</td>'
-            f'<td class="num">{int(r.page_views):,}</td>'
-            f'<td class="num">{float(r.avg_sec):.1f}s</td>'
-            f'<td class="num">{float(r.exit_rate) * 100:.1f}%</td>'
-            f'<td class="num">{int(r.assisted_conversions):,}</td>'
-            f"</tr>"
+    render_table_card(
+        "landing",
+        "Top 15 landing pages",
+        f"Where sessions start · ranked by entrances across {date_label}",
+        [("Page path", False), ("Content group", False), ("Entrances", True), ("Page views", True),
+         ("Avg time / view", True), ("Exit rate", True), ("Assisted conv.", True)],
+        [
+            [
+                f'<span class="mono">{html.escape(str(r.page_path))}</span>',
+                swatch(str(r.content_group), CONTENT_COLORS),
+                f"{int(r.entrances):,}",
+                f"{int(r.page_views):,}",
+                f"{float(r.avg_sec):.1f}s",
+                f"{float(r.exit_rate) * 100:.1f}%",
+                f"{int(r.assisted_conversions):,}",
+            ]
+            for r in landing_df.itertuples(index=False)
+        ],
+    )
+
+    bullets = []
+    dev_idx = dev_summary.set_index("device_category")
+    if "desktop" in dev_idx.index and "mobile" in dev_idx.index:
+        z_eng = two_proportion_z_test(
+            int(dev_idx.loc["desktop", "engaged_sessions"]), int(dev_idx.loc["desktop", "sessions"]),
+            int(dev_idx.loc["mobile", "engaged_sessions"]), int(dev_idx.loc["mobile", "sessions"]),
+        )
+        z_conv = two_proportion_z_test(
+            int(dev_idx.loc["desktop", "conversions"]), int(dev_idx.loc["desktop", "sessions"]),
+            int(dev_idx.loc["mobile", "conversions"]), int(dev_idx.loc["mobile", "sessions"]),
         )
 
-    st.markdown(
-        f"""
-        <div class="chart-wrap">
-            <div class="chart-title">Top 15 Landing Pages (SEO &amp; Entry Performance)</div>
-            <div class="chart-subtitle">Ranked by session entrances across {date_label}</div>
-            <div class="table-scroll">
-                <table class="data-table">
-                    <thead>
-                        <tr>
-                            <th>Normalized Page Path</th>
-                            <th>Content Group</th>
-                            <th class="num">Entrances</th>
-                            <th class="num">Page Views</th>
-                            <th class="num">Avg Time / View</th>
-                            <th class="num">Exit Rate</th>
-                            <th class="num">Assisted Conv.</th>
-                        </tr>
-                    </thead>
-                    <tbody>{''.join(lp_rows)}</tbody>
-                </table>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+        def _sig(z: dict) -> str:
+            return (
+                '<span class="badge badge-green">Significant</span>' if z["significant"]
+                else '<span class="badge badge-amber">Not significant</span>'
+            )
 
-    st.markdown(
-        """
-        <div class="callout-card">
-            <div class="callout-title">AI / Generative Search (GEO) Channel Taxonomy Readiness</div>
-            <code>int_ga4__channel_groupings</code> includes an active, unit-tested <strong>AI / Generative Search</strong>
-            rule matching referrers from <code>chatgpt.com</code>, <code>perplexity.ai</code>, <code>claude.ai</code>,
-            <code>copilot.microsoft.com</code>, and <code>gemini.google.com</code>. Because this public sample spans
-            Nov 2020 – Jan 2021, AI referral volume is 0 here—connecting a current GA4 export surfaces AI-assisted discovery automatically.
-        </div>
-        """,
-        unsafe_allow_html=True,
+        if z_eng and z_conv:
+            bullets += [
+                f"<strong>Desktop vs. mobile engagement:</strong> <span class='mono'>{z_eng['p1']*100:.2f}%</span> vs. "
+                f"<span class='mono'>{z_eng['p2']*100:.2f}%</span> (<span class='mono'>{z_eng['diff_pp']:+.2f} pp</span>, "
+                f"p=<span class='mono'>{z_eng['p_value']:.3g}</span>) {_sig(z_eng)}",
+                f"<strong>Desktop vs. mobile conversion:</strong> <span class='mono'>{z_conv['p1']*100:.2f}%</span> vs. "
+                f"<span class='mono'>{z_conv['p2']*100:.2f}%</span> (<span class='mono'>{z_conv['diff_pp']:+.2f} pp</span>, "
+                f"p=<span class='mono'>{z_conv['p_value']:.3g}</span>) {_sig(z_conv)}",
+            ]
+    bullets.append(
+        "<strong>AI / generative search readiness:</strong> <code>int_ga4__channel_groupings</code> has a unit-tested "
+        "<em>AI / Generative Search</em> rule (chatgpt.com, perplexity.ai, claude.ai, copilot, gemini). "
+        "This Nov 2020 – Jan 2021 sample has zero AI referrals; a current GA4 export surfaces them automatically."
     )
+    so_what("So what", bullets)
 
 # ===========================================================================
-# TAB 3: Content Engagement, Conversion Funnel & Retention Cohorts
+# CHAPTER 3: Engagement & Retention — what do visitors do, and do they return?
 # ===========================================================================
 with tab_content:
+    cg_df = (
+        df_content.groupby("content_group", as_index=False)
+        .agg(
+            page_views=("page_views", "sum"),
+            unique_sessions=("unique_sessions", "sum"),
+            total_eng_sec=("total_engagement_time_sec", "sum"),
+            assisted_conversions=("assisted_conversions", "sum"),
+        )
+        .sort_values("page_views", ascending=False)
+    )
+    cg_df["avg_sec"] = cg_df["total_eng_sec"] / cg_df["page_views"].clip(lower=1)
+
+    s1 = int(df_funnel["step_1_visited_sessions"].sum())
+    s2 = int(df_funnel["step_2_engaged_sessions"].sum())
+    s3 = int(df_funnel["step_3_action_sessions"].sum())
+    s4 = int(df_funnel["step_4_converted_sessions"].sum())
+    steps = [s1, s2, s3, s4]
+    step_names = ["Visited", "Engaged", "Key action", "Converted"]
+    drops = [(steps[i] - steps[i + 1]) / max(steps[i], 1) for i in range(3)]
+    worst = int(np.argmax(drops))
+
+    week1 = df_cohorts_all[df_cohorts_all["weeks_since_first_visit"] == 1]
+    w1_ret = (
+        week1["returning_users"].sum() / max(week1["cohort_size"].sum(), 1) if not week1.empty else 0.0
+    )
+
+    chapter_header(
+        "Chapter 3 · Engagement & Retention",
+        "What do visitors do, and do they come back?",
+        f"<strong>{(s4 / max(s1, 1)) * 100:.2f}%</strong> of sessions convert. The biggest leak is "
+        f"<strong>{step_names[worst]} → {step_names[worst + 1]}</strong> ({drops[worst] * 100:.0f}% drop off), "
+        f"and about <strong>{w1_ret * 100:.1f}%</strong> of new users return in their second week.",
+    )
+
     c_left, c_right = st.columns([1.2, 1.0])
-
     with c_left:
-        cg_df = (
-            df_content.groupby("content_group", as_index=False)
-            .agg(
-                page_views=("page_views", "sum"),
-                unique_sessions=("unique_sessions", "sum"),
-                entrances=("entrances", "sum"),
-                exits=("exits", "sum"),
-                total_eng_sec=("total_engagement_time_sec", "sum"),
-                sessions_with_scroll=("sessions_with_scroll", "sum"),
-                assisted_conversions=("assisted_conversions", "sum"),
-            )
-            .sort_values("page_views", ascending=False)
-        )
-        cg_df["avg_sec"] = cg_df["total_eng_sec"] / cg_df["page_views"].clip(lower=1)
-        cg_df["scroll_rate"] = cg_df["sessions_with_scroll"] / cg_df["unique_sessions"].clip(lower=1)
-
         fig_quad = px.scatter(
-            cg_df,
-            x="page_views",
-            y="avg_sec",
-            size="assisted_conversions",
-            color="content_group",
-            text="content_group",
-            size_max=44,
-            color_discrete_sequence=PLOT_PALETTE,
-            hover_data={
-                "page_views": ":,",
-                "avg_sec": ":.1f",
-                "assisted_conversions": ":,",
-                "content_group": False,
-            },
+            cg_df, x="page_views", y="avg_sec", size="assisted_conversions", color="content_group",
+            text="content_group", size_max=44, color_discrete_map=CONTENT_COLORS,
+            hover_data={"page_views": ":,", "avg_sec": ":.1f", "assisted_conversions": ":,", "content_group": False},
         )
-        fig_quad.update_traces(textposition="top center", textfont=dict(size=10))
+        fig_quad.update_traces(
+            textposition="top center", textfont=dict(size=10, color=T["text"]),
+            marker=dict(line=dict(color=T["card"], width=2), opacity=0.9),
+        )
         avg_x = float(cg_df["page_views"].mean())
         avg_y = float(cg_df["avg_sec"].mean())
-        fig_quad.add_vline(x=avg_x, line_dash="dot", line_color="#71717a", opacity=0.6)
-        fig_quad.add_hline(y=avg_y, line_dash="dot", line_color="#71717a", opacity=0.6)
-        quad_layout = get_plot_layout(height=360)
+        fig_quad.add_vline(x=avg_x, line_dash="dot", line_color=T["text_dim"])
+        fig_quad.add_hline(y=avg_y, line_dash="dot", line_color=T["text_dim"])
+        for xr, yr, label in [(0.02, 0.98, "Hidden gems ↑ depth, ↓ reach"), (0.98, 0.98, "Stars ↑ depth, ↑ reach"),
+                              (0.02, 0.02, "Rethink ↓ depth, ↓ reach"), (0.98, 0.02, "Skimmed ↓ depth, ↑ reach")]:
+            fig_quad.add_annotation(
+                xref="paper", yref="paper", x=xr, y=yr, text=label, showarrow=False,
+                xanchor="left" if xr < 0.5 else "right", yanchor="top" if yr > 0.5 else "bottom",
+                font=dict(size=10, color=T["text_dim"]),
+            )
+        quad_layout = get_plot_layout(height=380)
         quad_layout["hovermode"] = "closest"
         quad_layout["showlegend"] = False
-        quad_layout["xaxis"]["title"] = "Total Page Views"
-        quad_layout["yaxis"]["title"] = "Avg Engagement Time / View (sec)"
+        quad_layout["xaxis"]["title"] = "Page views (reach)"
+        quad_layout["yaxis"]["title"] = "Avg engagement / view, sec (depth)"
         fig_quad.update_layout(**quad_layout)
-
         render_chart_card(
-            "Content Group Opportunity Quadrant",
-            "Bubble size = assisted conversions · Dotted lines mark group averages",
+            "quad",
+            "Which content earns both reach and attention?",
+            "Bubble size = assisted conversions · dotted lines = group averages",
             fig_quad,
         )
 
     with c_right:
-        s1 = int(df_funnel["step_1_visited_sessions"].sum())
-        s2 = int(df_funnel["step_2_engaged_sessions"].sum())
-        s3 = int(df_funnel["step_3_action_sessions"].sum())
-        s4 = int(df_funnel["step_4_converted_sessions"].sum())
-
-        fig_funnel = go.Figure(
-            go.Funnel(
-                y=[
-                    "1. Visited Site",
-                    "2. Engaged / Viewed Content",
-                    "3. Initiated Key Action",
-                    "4. Completed Conversion",
-                ],
-                x=[s1, s2, s3, s4],
-                textinfo="value+percent previous+percent initial",
-                marker=dict(color=["#2563eb", "#0d9488", "#d97706", "#16a34a"]),
-                connector=dict(line=dict(color="#71717a", width=1, dash="dot")),
-            )
+        # Funnel: one hue (it is one measure), the leakiest step called out in status red.
+        fig_funnel = go.Figure(go.Funnel(
+            y=step_names, x=steps,
+            texttemplate="%{value:,} · %{percentInitial:.1%}",
+            # inside wide bars, outside narrow ones so no label is clipped or hidden
+            textposition=["inside" if s >= 0.25 * max(s1, 1) else "outside" for s in steps],
+            textfont=dict(color=["#ffffff" if s >= 0.25 * max(s1, 1) else T["text"] for s in steps], size=11),
+            marker=dict(color=[T["accent"]] * 4),
+            connector=dict(fillcolor=T["bg_subtle"], line=dict(color=T["border"], width=1)),
+            hovertemplate="%{y}: %{x:,} sessions<br>%{percentPrevious:.1%} of previous step<extra></extra>",
+        ))
+        fig_funnel.add_annotation(
+            xref="paper", yref="y", x=1, y=step_names[worst + 1], xanchor="right", yshift=-22, showarrow=False,
+            text=f"▼ {drops[worst] * 100:.0f}% lost here", font=dict(size=10, color=T["bad"]),
         )
-        funnel_layout = get_plot_layout(height=360)
+        funnel_layout = get_plot_layout(height=380)
         funnel_layout["hovermode"] = "closest"
         funnel_layout["margin"] = dict(l=8, r=16, t=12, b=8)
         fig_funnel.update_layout(**funnel_layout)
-
         render_chart_card(
-            "4-Step Monotonic Session Conversion Funnel",
-            f"Overall session conversion: {(s4 / max(s1, 1)) * 100:.2f}% · Tested by assert_funnel_monotonicity",
+            "funnel",
+            f"Biggest leak: {step_names[worst]} → {step_names[worst + 1]}",
+            f"Session funnel · overall conversion {(s4 / max(s1, 1)) * 100:.2f}% · monotonicity tested in dbt",
             fig_funnel,
         )
 
-    # Weekly User Retention Cohort Heatmap
-    cohort_pivot = (
-        df_cohorts_all.pivot(
-            index="cohort_week",
-            columns="weeks_since_first_visit",
-            values="retention_rate",
-        )
-        .sort_index(ascending=True)
-    )
+    cohort_pivot = df_cohorts_all.pivot(
+        index="cohort_week", columns="weeks_since_first_visit", values="retention_rate"
+    ).sort_index(ascending=True)
     cohort_sizes = (
-        df_cohorts_all[df_cohorts_all["weeks_since_first_visit"] == 0]
-        .set_index("cohort_week")["cohort_size"]
-        .to_dict()
+        df_cohorts_all[df_cohorts_all["weeks_since_first_visit"] == 0].set_index("cohort_week")["cohort_size"].to_dict()
     )
-    y_labels = [
-        f"{dt.strftime('%b %d, %Y')}  (n={int(cohort_sizes.get(dt, 0)):,})"
-        for dt in cohort_pivot.index
-    ]
+    y_labels = [f"{dt.strftime('%b %d')}  (n={int(cohort_sizes.get(dt, 0)):,})" for dt in cohort_pivot.index]
     x_labels = [f"Week {int(w)}" for w in cohort_pivot.columns]
     z_pct = (cohort_pivot.values * 100.0).astype(float)
+    text_matrix = [["" if np.isnan(v) else f"{v:.1f}%" for v in row] for row in z_pct]
+    seq = T["seq"]
 
-    text_matrix = [
-        ["" if np.isnan(val) else f"{val:.1f}%" for val in row]
-        for row in z_pct
-    ]
-
-    fig_cohort = go.Figure(
-        data=go.Heatmap(
-            z=z_pct,
-            x=x_labels,
-            y=y_labels,
-            text=text_matrix,
-            texttemplate="%{text}",
-            textfont=dict(size=10, family="JetBrains Mono, monospace"),
-            colorscale=[
-                [0.0, "#eff6ff" if not IS_DARK else "#111827"],
-                [0.15, "#bfdbfe" if not IS_DARK else "#1e3a8a"],
-                [0.5, "#3b82f6"],
-                [1.0, "#1d4ed8"],
-            ],
-            zmin=0,
-            zmax=25,
-            colorbar=dict(title="Retention %", ticksuffix="%"),
-            hovertemplate="Cohort: %{y}<br>Offset: %{x}<br>Retention: %{z:.2f}%<extra></extra>",
-        )
-    )
-    cohort_layout = get_plot_layout(height=420)
+    fig_cohort = go.Figure(go.Heatmap(
+        z=z_pct, x=x_labels, y=y_labels, text=text_matrix, texttemplate="%{text}",
+        textfont=dict(size=10, family="JetBrains Mono, monospace"),
+        colorscale=[[i / (len(seq) - 1), c] for i, c in enumerate(seq)],
+        zmin=0, zmax=25, xgap=2, ygap=2,
+        colorbar=dict(
+            title=dict(text="Retention", font=dict(color=T["text_muted"], size=10)), ticksuffix="%",
+            tickfont=dict(color=T["text_muted"], size=10), outlinewidth=0, thickness=10,
+        ),
+        hovertemplate="Cohort %{y}<br>%{x}: %{z:.2f}% returned<extra></extra>",
+    ))
+    cohort_layout = get_plot_layout(height=440)
     cohort_layout["hovermode"] = "closest"
     cohort_layout["yaxis"]["autorange"] = "reversed"
-    cohort_layout["margin"] = dict(l=12, r=12, t=12, b=12)
+    cohort_layout["xaxis"]["showgrid"] = False
+    cohort_layout["yaxis"]["showgrid"] = False
+    cohort_layout["xaxis"]["side"] = "top"
     fig_cohort.update_layout(**cohort_layout)
-
     render_chart_card(
-        "Weekly User Retention Cohorts (Monday-Anchored ISO Weeks)",
-        "Share of first-visit cohort returning in subsequent weeks (color scale capped at 25% to highlight post-week-0 retention)",
+        "cohort",
+        f"About {w1_ret * 100:.1f}% of new users come back the following week",
+        "Weekly first-visit cohorts (Monday-anchored) · share returning N weeks later · color capped at 25%",
         fig_cohort,
     )
+
+    best_cg = cg_df.sort_values("avg_sec", ascending=False).iloc[0] if not cg_df.empty else None
+    bullets = [
+        f"Fix the <strong>{step_names[worst]} → {step_names[worst + 1]}</strong> step first: it loses "
+        f"<span class='mono'>{steps[worst] - steps[worst + 1]:,}</span> sessions, more than any other step.",
+        f"Week-1 retention of <span class='mono'>{w1_ret * 100:.1f}%</span> sets the baseline for re-engagement tests "
+        "(newsletters, related-content modules).",
+    ]
+    if best_cg is not None:
+        bullets.insert(
+            1,
+            f"<strong>{html.escape(str(best_cg['content_group']))}</strong> holds attention longest per view "
+            "— surface it more on high-reach pages.",
+        )
+    so_what("So what", bullets)
