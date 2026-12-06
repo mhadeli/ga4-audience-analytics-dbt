@@ -1,107 +1,148 @@
 # Project Work Plan: Audience Analytics Pipeline (GA4 → dbt → Streamlit Dashboard)
 
-**Objective:** Build an end-to-end digital audience and content analytics pipeline using a publicly available Google Analytics 4 (GA4) dataset, modular dbt transformations with automated testing and documentation, and an interactive 3-page Streamlit BI dashboard.
+**Objective:** Build an end-to-end digital audience and content analytics pipeline using a publicly available Google Analytics 4 (GA4) dataset, modular dbt transformations with automated testing and documentation, and an interactive 3-tab Streamlit + Plotly BI dashboard.
 
 ---
 
 ## Tech Stack & Data Source
 
 - **Public Dataset:** `bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*`
-  - Native GA4 BigQuery export schema (92 daily sharded tables, Nov 1, 2020 – Jan 31, 2021, ~4.3M events) with nested `event_params`, `device`, `geo`, and `traffic_source`.
-- **Environment & Package Manager:** `uv` (Python 3.11+)
-- **Data Warehouse:** Google BigQuery (Sandbox / free tier; 1 TB/month free queries, 10 GB free storage)
-  - *Local alternative:* DuckDB (`dbt-duckdb`) using a Parquet extract from BigQuery.
-- **Transformation & Testing:** `dbt-core` + `dbt-bigquery` + `dbt_utils`
-- **Statistical Analysis (Optional):** Python (`pandas`, `scipy`, `google-cloud-bigquery`, `db-dtypes`)
-- **BI Dashboard:** Streamlit (`streamlit` + `plotly`, connected directly to BigQuery `ga4_prod`) — *optional Looker Studio blueprint also included in `docs/looker_studio_dashboard_spec.md`*
+  - Native GA4 BigQuery export schema (92 daily sharded tables, Nov 1, 2020 – Jan 31, 2021, 4.3M events) with nested `event_params`, `device`, `geo`, and `traffic_source`.
+- **Environment & Package Manager:** `uv` (Python 3.12)
+- **Data Warehouse:** Google BigQuery (`US` multi-region; Sandbox free tier: 1 TB/month free queries, 10 GB free storage)
+- **Transformation & Testing:** `dbt-core` (`1.12`) + `dbt-bigquery` + `dbt_utils`
+- **Interactive BI Dashboard:** **Streamlit** (`1.68`) + **Plotly** (`7.2`), connected directly to BigQuery `ga4_prod` via cached loaders (`app/data.py` + `app/dashboard.py`)
+- **Statistical Analysis (Optional Notebook):** Python (`pandas`, `scipy`, `matplotlib`) + Jupyter (`bigframes` SQL)
 
 ---
 
-## Target Architecture & Folder Structure
+## Architecture & Lineage
 
-```text
-bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*
-                          │
-                          ▼
-┌──────────────────────────────────────────────────────────┐
-│ Raw / Ingestion Layer (Direct BQ Source or Raw Snapshot) │
-└──────────────────────────────────────────────────────────┘
-                          │
-                          ▼
-┌──────────────────────────────────────────────────────────┐
-│ dbt Staging (views)                                      │
-│  • stg_ga4__events (unnest event_params via Jinja macro, │
-│    cast timestamps, clean URLs, build session_key)       │
-└──────────────────────────────────────────────────────────┘
-                          │
-                          ▼
-┌──────────────────────────────────────────────────────────┐
-│ dbt Intermediate (ephemeral / tables)                    │
-│  • int_ga4__sessions                                     │
-│  • int_ga4__channel_groupings                            │
-│  • int_ga4__page_views                                   │
-└──────────────────────────────────────────────────────────┘
-                          │
-                          ▼
-┌──────────────────────────────────────────────────────────┐
-│ dbt Marts (partitioned tables + automated tests)         │
-│  • fct_daily_channel_performance (+ rolling benchmarks)  │
-│  • fct_content_performance                               │
-│  • fct_funnel_conversion                                 │
-│  • fct_user_retention_cohorts                            │
-└──────────────────────────────────────────────────────────┘
-           │                                   │
-           ▼                                   ▼
-┌─────────────────────┐             ┌─────────────────────────┐
-│ Streamlit + Plotly  │             │ Python Analysis (Bonus) │
-│ 3-Page Dashboard    │             │ Hypothesis testing &    │
-│ (`app/dashboard.py`)│             │ anomaly detection       │
-└─────────────────────┘             └─────────────────────────┘
+```mermaid
+flowchart LR
+    subgraph SRC["1. Raw Source (BigQuery Public Data)"]
+        A["ga4_obfuscated_sample_ecommerce.events_* (92 daily shards, 4.3M events)"]
+    end
+
+    subgraph STG["2. dbt Staging (View)"]
+        B["stg_ga4__events (shard filter, macro unnest, cleaning)"]
+    end
+
+    subgraph INT["3. dbt Intermediate"]
+        C1["int_ga4__sessions (Partitioned Table, 360.1k rows)"]
+        C2["int_ga4__channel_groupings (View, incl. AI/GEO rules)"]
+        C3["int_ga4__page_views (View, content groups + entry/exit)"]
+    end
+
+    subgraph MART["4. dbt Marts (Partitioned Tables + 58 Tests)"]
+        M1["fct_daily_channel_performance"]
+        M2["fct_content_performance"]
+        M3["fct_funnel_conversion"]
+        M4["fct_user_retention_cohorts"]
+    end
+
+    subgraph SERVE["5. Serving & Analytics Layer"]
+        D["app/data.py (Cached BQ Loaders + SciPy Stats)"]
+        UI["app/dashboard.py (3-Tab Streamlit + Plotly UI)"]
+        NB["analysis/statistical_benchmarks.ipynb (BigFrames SQL)"]
+    end
+
+    A --> B
+    B --> C1
+    B --> C3
+    C1 --> C2
+    C1 --> M1
+    C2 --> M1
+    C3 --> M2
+    C1 --> M2
+    C1 --> M3
+    C2 --> M3
+    C1 --> M4
+    M1 --> D
+    M2 --> D
+    M3 --> D
+    M4 --> D
+    D --> UI
+    M1 --> NB
 ```
+
+---
+
+## What Happens at Each Step
+
+```mermaid
+flowchart TD
+    S1["Step 1: Provision & Profile — Create ga4_dev/ga4_prod datasets and audit 4.3M raw GA4 events"] --> S2["Step 2: Stage & Clean — Push down _TABLE_SUFFIX shards, unnest event_params macro, strip URLs, nullify obfuscated tokens"]
+    S2 --> S3["Step 3: Sessionize & Classify — Stitch 360.1k sessions, apply deterministic + AI/GEO channel rules, group page paths"]
+    S3 --> S4["Step 4: Build Partitioned Marts — Materialize 4 clustered BI tables with 7d/28d rolling benchmarks, funnels, and cohorts"]
+    S4 --> S5["Step 5: Automated Quality Gate — Run dbt build (66/66 checks: 8 models, 55 data tests, 3 unit tests)"]
+    S5 --> S6["Step 6: Cached Serving & Streamlit UI — Load marts via st.cache_data, run live Z-tests & ±2σ anomaly detection, render 3-tab Plotly dashboard"]
+```
+
+| Stage | Key Artifacts | Input → Output | What Happens Under the Hood |
+| :--- | :--- | :--- | :--- |
+| **1. Provision & Profile** | `scripts/setup_bigquery.py`, `scripts/profile_ga4_source.py` | Public GA4 export → `ga4_dev`, `ga4_prod`, `docs/ga4_source_profile.md` | Provisions `US` BigQuery datasets, verifies read access, and audits date coverage (92 days), `event_params` types, and obfuscated traffic placeholders. |
+| **2. Stage & Clean** | `macros/get_event_param.sql`, `models/staging/stg_ga4__events.sql` | 92 daily `events_*` shards → `stg_ga4__events` (`view`) | Applies `_TABLE_SUFFIX` shard pruning (14 days in `dev`, 92 days in `prod`), prunes unused structs, extracts nested `event_params` once via Jinja macro, normalizes `page_path`, clamps negative durations, and converts `(data deleted)` / `(not set)` / `<Other>` to `NULL`. |
+| **3. Sessionize & Classify** | `int_ga4__sessions.sql`, `int_ga4__channel_groupings.sql`, `int_ga4__page_views.sql` | Cleaned events → 360.1k sessions (`table`) + channels & page views (`views`) | Stitches `user_pseudo_id || '-' || ga_session_id`, computes landing/exit pages and GA4 engaged-session flags, maps deterministic channels (including an extensible `AI / Generative Search` GEO rule), and classifies URL paths into 6 content groups. |
+| **4. Build Marts** | `models/marts/fct_*.sql` | Intermediate models → 4 partitioned, clustered `ga4_prod` tables | Materializes daily channel performance (with calendar-accurate `UNIX_DATE` 7-day MA, 28-day baseline, and WoW deltas), content performance, a 4-step monotonic conversion funnel, and Monday-anchored weekly retention cohorts. |
+| **5. Quality Gate** | `models/**/_*models.yml`, `models/**/*_test.yml`, `tests/assert_*.sql` | Built models → 66/66 passing `dbt build --target prod` | Enforces composite grain uniqueness, `not_null`, `accepted_values`, zero-fan-out session reconciliation, funnel monotonicity, non-negative bounds, and 3 mocked dbt unit tests. |
+| **6. Streamlit BI & Stats** | `app/data.py`, `app/dashboard.py`, `analysis/statistical_benchmarks.ipynb` | 4 `ga4_prod` tables → Interactive 3-tab web app (`localhost:8501`) | Loads marts with `@st.cache_data(ttl=600)`, recomputes weighted KPIs dynamically across filters, computes live Desktop vs. Mobile two-proportion Z-tests and trailing ±2σ traffic anomalies, and renders 6 interactive Plotly charts with Light/Dark theming. |
+
+---
+
+## Repository Structure
 
 ```text
 audience-analytics/
 ├── pyproject.toml
 ├── uv.lock
+├── .env.example
 ├── .gitignore
 ├── README.md
+├── ga4_dbt_dashboard_plan.md
 ├── .streamlit/
 │   └── config.toml
 ├── app/
-│   ├── dashboard.py                   # 3-page interactive Streamlit + Plotly dashboard
+│   ├── dashboard.py                   # 3-tab interactive Streamlit + Plotly dashboard
 │   └── data.py                        # Cached BigQuery loaders & Z-test/anomaly helpers
 ├── scripts/
-│   ├── setup_bigquery.py
+│   ├── setup_bigquery.py              # Dataset provisioning & public GA4 access check
 │   └── profile_ga4_source.py          # Initial schema & data quality profiling
 ├── dbt_project/
 │   ├── dbt_project.yml
+│   ├── profiles.yml
 │   ├── packages.yml
+│   ├── package-lock.yml
 │   ├── macros/
 │   │   └── get_event_param.sql
 │   ├── models/
 │   │   ├── staging/
 │   │   │   ├── _ga4__sources.yml
 │   │   │   ├── _ga4__models.yml
-│   │   │   └── stg_ga4__events.sql
+│   │   │   ├── stg_ga4__events.sql
+│   │   │   └── stg_ga4__events_test.yml
 │   │   ├── intermediate/
 │   │   │   ├── _int__models.yml
 │   │   │   ├── int_ga4__sessions.sql
 │   │   │   ├── int_ga4__channel_groupings.sql
+│   │   │   ├── int_ga4__channel_groupings_test.yml
 │   │   │   └── int_ga4__page_views.sql
 │   │   └── marts/
 │   │       ├── _marts__models.yml
 │   │       ├── fct_daily_channel_performance.sql
+│   │       ├── fct_daily_channel_performance_test.yml
 │   │       ├── fct_content_performance.sql
 │   │       ├── fct_funnel_conversion.sql
 │   │       └── fct_user_retention_cohorts.sql
 │   └── tests/
 │       ├── assert_engaged_sessions_lte_total.sql
+│       ├── assert_funnel_monotonicity.sql
 │       ├── assert_non_negative_engagement_time.sql
 │       └── assert_session_reconciliation.sql
 ├── analysis/
 │   └── statistical_benchmarks.ipynb
 └── docs/
-    ├── lineage_dag.png
+    ├── ga4_source_profile.md
     └── dashboard_screenshots/
 ```
 
@@ -110,16 +151,16 @@ audience-analytics/
 ## Step-by-Step Execution Plan
 
 ### Step 1: Project & Python Environment Setup (`uv`)
-1. Initialize the project and pin Python (3.11 or 3.12):
+1. Initialize the project and pin Python 3.12:
    ```bash
-   uv init --python 3.12
+   uv init --python 3.12 --name ga4-audience-analytics-dbt
    ```
-2. Add core dbt dependencies (and optional analysis dependencies in a dev/analysis group):
+2. Add core dbt + dashboard dependencies and the analysis group:
    ```bash
-   uv add dbt-core dbt-bigquery
+   uv add dbt-core dbt-bigquery streamlit plotly
    uv add --group analysis pandas scipy google-cloud-bigquery db-dtypes ipykernel matplotlib
    ```
-3. Initialize Git and add a `.gitignore` excluding `.venv/`, `dbt_project/target/`, `dbt_project/dbt_packages/`, `dbt_project/logs/`, `.env`, and service account JSON keys.
+3. Initialize Git and add a `.gitignore` excluding `.venv/`, `dbt_project/target/`, `dbt_project/dbt_packages/`, `dbt_project/logs/`, `.user.yml`, `.env`, and GCP service account JSON keys.
 4. Verify installation:
    ```bash
    uv run dbt --version
@@ -127,141 +168,97 @@ audience-analytics/
 
 ---
 
-### Step 2: Warehouse Setup & Public GA4 Data Ingestion / Access
+### Step 2: Warehouse Setup & Public GA4 Data Access / Profiling
 1. Create a Google Cloud project with **BigQuery Sandbox** enabled (no billing required).
-2. Authenticate locally for CLI and dbt access:
+2. Configure authentication via either `gcloud auth application-default login` or a service account JSON key referenced by `GOOGLE_APPLICATION_CREDENTIALS` in `.env` (copied from `.env.example`).
+3. Provision datasets (`ga4_dev` and `ga4_prod`) in the `US` multi-region (matching `bigquery-public-data`) and verify public GA4 read access:
    ```bash
-   gcloud auth application-default login
-   gcloud config set project <YOUR_GCP_PROJECT_ID>
+   uv run python scripts/setup_bigquery.py
    ```
-3. Create BigQuery datasets in the `US` multi-region (must match the `US` location of `bigquery-public-data`):
-   - `ga4_raw` *(optional—only needed if snapshotting a local raw copy)*
-   - `ga4_dev` *(development dbt builds)*
-   - `ga4_prod` *(production marts powering the dashboard)*
-4. **Data Ingestion / Access Options (pick one):**
-   - **Option A — Direct Warehouse Source (Recommended):** Point dbt `sources.yml` directly at `bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*` (zero storage duplication; filter `_TABLE_SUFFIX` in dev to keep query volume minimal).
-   - **Option B — Controlled Raw Snapshot:** Run an ingestion script/SQL job to copy a clean date range into `<YOUR_PROJECT>.ga4_raw.events` (partitioned by `event_date`) so you control raw table partitioning, or export to Parquet if using DuckDB locally.
-5. **Data Profiling (`scripts/profile_ga4_source.py` or BQ Console):**
-   - Check date coverage, daily event counts, and missing days.
-   - Inspect distinct `event_name` values (`page_view`, `session_start`, `scroll`, `user_engagement`, `view_item`, `begin_checkout`, `purchase`).
-   - Verify available keys inside `event_params` (`ga_session_id`, `ga_session_number`, `page_location`, `page_title`, `page_referrer`, `engagement_time_msec`, `session_engaged`).
-   - Document raw quirks: null `ga_session_id`, `(data deleted)` / `(not set)` traffic fields, and duplicate events.
+4. Profile `bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*` and write `docs/ga4_source_profile.md`:
+   ```bash
+   uv run python scripts/profile_ga4_source.py --dry-run
+   uv run python scripts/profile_ga4_source.py
+   ```
+   - Audits date coverage (92 days, 4.3M events), distinct `event_name` values, nested `event_params` types (`session_engaged` mixed string/int), obfuscated traffic source rate (33.5%), and top `page_path` values.
 
 ---
 
 ### Step 3: dbt Project Initialization & Configuration
-1. Scaffold the dbt project inside `dbt_project/`:
+1. Create `dbt_project/dbt_project.yml` with layer materializations (`staging` → `view`, `intermediate` → `view` with `int_ga4__sessions` overridden to partitioned `table`, `marts` → partitioned `table`) and date-window vars (`dev_start_date`/`dev_end_date`, `prod_start_date`/`prod_end_date`).
+2. Configure `dbt_project/profiles.yml` using `env_var('GCP_PROJECT_ID')` and `env_var('BQ_LOCATION', 'US')` with `dev` (`ga4_dev`) and `prod` (`ga4_prod`) targets.
+3. Add `dbt-labs/dbt_utils` in `dbt_project/packages.yml`, install, and verify connectivity:
    ```bash
-   uv run dbt init dbt_project
+   uv run dbt deps --project-dir dbt_project --profiles-dir dbt_project
+   uv run dbt debug --project-dir dbt_project --profiles-dir dbt_project
    ```
-2. Configure `~/.dbt/profiles.yml` with two targets:
-   - `dev` → dataset `ga4_dev`, `location: US`, `method: oauth`
-   - `prod` → dataset `ga4_prod`, `location: US`, `method: oauth`
-3. Add `dbt-labs/dbt_utils` in `dbt_project/packages.yml` and install:
-   ```bash
-   cd dbt_project
-   uv run dbt deps
-   uv run dbt debug
-   ```
-4. Configure materializations in `dbt_project.yml`:
-   - `staging` → `view`
-   - `intermediate` → `view` (or `ephemeral` / `table` for heavy aggregations)
-   - `marts` → `table` (partitioned by `event_date`)
 
 ---
 
 ### Step 4: Staging Layer (`stg_ga4__events`)
 1. Define the GA4 source table in `models/staging/_ga4__sources.yml` (`events_*`).
-2. Create a reusable Jinja macro `macros/get_event_param.sql` to unnest `event_params` cleanly across `string_value`, `int_value`, `float_value`, and `double_value`.
-3. Build `models/staging/stg_ga4__events.sql`:
-   - Add a dev date filter via `var('start_date')` / `var('end_date')` (e.g., 14 days in `dev`, full 92 days in `prod`).
-   - Parse `event_date` to `DATE` and `event_timestamp` (microseconds) to `TIMESTAMP`.
-   - Create a surrogate `event_id` and composite `session_key` (`user_pseudo_id || '-' || ga_session_id`).
-   - Clean `page_location` into a normalized `page_path` (strip protocol/domain/query strings) while retaining `page_referrer`.
-   - Standardize `device_category`, `geo_country`, `traffic_source`, `traffic_medium`, and `traffic_campaign` (handling nulls and `(data deleted)`).
-4. Document columns and basic tests in `models/staging/_ga4__models.yml`.
-5. Run and validate:
-   ```bash
-   uv run dbt run --select staging
-   ```
+2. Create a reusable Jinja macro `macros/get_event_param.sql` supporting `string`, `int`, `float`, `double`, and `coalesce` extraction from nested `event_params`.
+3. Build `models/staging/stg_ga4__events.sql` (`view`):
+   - Push down `_TABLE_SUFFIX` using `dev_start_date`/`dev_end_date` (14 days in `dev`) or `prod_start_date`/`prod_end_date` (full 92 days in `prod`), bypassed cleanly during dbt unit tests via `var('is_unit_test', false)`.
+   - Parse `event_date` with `SAFE.PARSE_DATE` and `event_timestamp` with `TIMESTAMP_MICROS`.
+   - Build composite `session_key` (`user_pseudo_id || '-' || ga_session_id`).
+   - Normalize `page_location` into query-free `page_path`, extract `referrer_host`, clamp negative `engagement_time_msec` to `0`, and convert `(data deleted)` / `(not set)` / `<Other>` traffic tokens to `NULL`.
+4. Document columns and schema tests in `models/staging/_ga4__models.yml` and add a SQL-fixture unit test in `models/staging/stg_ga4__events_test.yml`.
 
 ---
 
 ### Step 5: Intermediate Layer (Sessions, Channels & Content)
-1. **`int_ga4__sessions.sql`** (1 row per `session_key`):
-   - Session start/end timestamps and duration in seconds.
-   - `landing_page_path` (first `page_view`) and `exit_page_path` (last `page_view`).
-   - `page_views_count`, `scroll_events_count`, `total_engagement_time_sec`.
-   - `is_engaged_session` flag (duration ≥ 10s, ≥ 2 page views, or conversion event).
-   - `is_new_user` flag (`ga_session_number = 1`).
-   - Funnel/action flags (`has_engaged_view`, `has_key_action`, `has_conversion`).
-2. **`int_ga4__channel_groupings.sql`**:
-   - Map `traffic_source`, `traffic_medium`, and `page_referrer` into standardized channels: `Organic Search`, `Paid Search`, `Email`, `Social`, `Referral`, `Direct`, `Unassigned`.
-   - Include an extensible **`AI / Generative Search (GEO)`** rule (matching domains such as `chatgpt.com`, `perplexity.ai`, `claude.ai`, `copilot.microsoft.com`, `gemini.google.com`) so the taxonomy is ready for modern AI-assisted discovery traffic.
-3. **`int_ga4__page_views.sql`**:
-   - Filter to `page_view` events and assign each `page_path` to a clean `content_group` (e.g., Home, Category/Topic Hub, Detail Page, Search, Utility) using SQL regex/`CASE` rules.
-4. Run and validate:
-   ```bash
-   uv run dbt run --select intermediate
-   ```
+1. **`int_ga4__sessions.sql`** (partitioned `table`, 1 row per `session_key`):
+   - Computes `session_date`, duration, active engagement time, `landing_page_path`, `exit_page_path`, `entry_referrer_host`, page/scroll counts, funnel action flags, `is_new_user`, and GA4 `is_engaged_session`.
+2. **`int_ga4__channel_groupings.sql`** (`view`) + **`int_ga4__channel_groupings_test.yml`**:
+   - Maps sessions deterministically into `AI / Generative Search` (extensible GEO rules for `chatgpt.com`, `perplexity.ai`, `claude.ai`, `copilot.microsoft.com`, `gemini.google.com`), `Paid Search`, `Organic Search`, `Email`, `Social`, `Paid Display & Video`, `Referral`, `Direct`, and `Unassigned`.
+3. **`int_ga4__page_views.sql`** (`view`):
+   - Filters `page_view` events, classifies `page_path` into 6 content groups (`Home`, `Category Hub`, `Detail Page`, `Site Search`, `Account & Conversion`, `Other Content`), and flags session entrances and exits.
 
 ---
 
 ### Step 6: Marts Layer (Analytics-Ready Tables)
-Build four partitioned BigQuery tables optimized for BI queries:
+Build four partitioned, clustered BigQuery tables in `ga4_prod`:
 
-1. **`fct_daily_channel_performance.sql`**
-   - **Grain:** `event_date` × `channel_group` × `device_category`
-   - **Metrics:** `sessions`, `users`, `new_users`, `engaged_sessions`, `engagement_rate`, `avg_engagement_time_sec`, `conversions`, `conversion_rate`
-   - **Benchmarks:** SQL window functions for `sessions_7d_ma`, `sessions_28d_baseline`, and week-over-week `% change`
-2. **`fct_content_performance.sql`**
-   - **Grain:** `event_date` × `content_group` × `page_path`
-   - **Metrics:** `page_views`, `unique_users`, `entrances`, `exits`, `exit_rate`, `avg_engagement_time_sec`, `scroll_rate`, `assisted_conversions`
-3. **`fct_funnel_conversion.sql`**
-   - **Grain:** `event_date` × `channel_group` × `device_category`
-   - **Metrics:** Session counts and step-to-step conversion/drop-off rates (`Visited Site` → `Engaged / Viewed Content` → `Initiated Action` → `Completed Conversion`)
-4. **`fct_user_retention_cohorts.sql`**
-   - **Grain:** `cohort_week` × `weeks_since_first_visit` (0–12)
-   - **Metrics:** `cohort_size`, `returning_users`, `retention_rate`
-
-Run the full production build:
-```bash
-uv run dbt run --target prod
-```
+1. **`fct_daily_channel_performance.sql`** (`event_date` × `channel_group` × `device_category`) + **`fct_daily_channel_performance_test.yml`**:
+   - Daily sessions, users, new users, engaged sessions, engagement rate, engagement time, conversions, conversion rate, plus `UNIX_DATE` calendar rolling `sessions_7d_ma`, `sessions_28d_baseline`, and `wow_sessions_pct_change`.
+2. **`fct_content_performance.sql`** (`event_date` × `content_group` × `page_path`):
+   - Page views, unique users/sessions, entrances, exits, exit rate, engagement time, scroll rate, and assisted conversions.
+3. **`fct_funnel_conversion.sql`** (`event_date` × `channel_group` × `device_category`):
+   - 4-step monotonic session funnel (`Visited Site` → `Engaged / Viewed Content` → `Initiated Action` → `Completed Conversion`) and step conversion rates.
+4. **`fct_user_retention_cohorts.sql`** (`cohort_week` × `weeks_since_first_visit`):
+   - Monday-anchored ISO weekly retention cohorts (`cohort_size`, `returning_users`, `retention_rate`).
 
 ---
 
 ### Step 7: Testing, Data Quality & Documentation
-1. **Schema Tests** (`_marts__models.yml` & `_int__models.yml`):
-   - `unique` and `not_null` on primary/composite keys (`session_key`, `event_date`, grain keys via `dbt_utils.unique_combination_of_columns`).
-   - `accepted_values` on `channel_group` and `device_category`.
+1. **Schema Tests** (`_ga4__models.yml`, `_int__models.yml`, `_marts__models.yml`):
+   - `unique`, `not_null`, `accepted_values`, and `dbt_utils.unique_combination_of_columns` on every mart's grain.
 2. **Custom Singular Tests** (`dbt_project/tests/`):
-   - `assert_engaged_sessions_lte_total.sql`: fails if `engaged_sessions > sessions`.
-   - `assert_non_negative_engagement_time.sql`: fails if any engagement duration < 0.
-   - `assert_session_reconciliation.sql`: verifies `SUM(sessions)` in `fct_daily_channel_performance` matches `COUNT(DISTINCT session_key)` in `int_ga4__sessions` (prevents join fan-out).
-3. **Run Full Build & Test Suite:**
+   - `assert_engaged_sessions_lte_total.sql`
+   - `assert_non_negative_engagement_time.sql`
+   - `assert_session_reconciliation.sql` (verifies zero join fan-out between `int_ga4__sessions` and `fct_daily_channel_performance`)
+   - `assert_funnel_monotonicity.sql` (verifies `step_1 >= step_2 >= step_3 >= step_4`)
+3. **dbt Unit Tests (3 suites):** Staging extraction/cleaning, channel/GEO rules, and daily benchmark rolling math.
+4. **Run Full Build, Test & Docs Suite:**
    ```bash
-   uv run dbt build --target prod
+   uv run dbt build --target prod --project-dir dbt_project --profiles-dir dbt_project
+   uv run dbt docs generate --target prod --project-dir dbt_project --profiles-dir dbt_project
+   uv run dbt docs serve --project-dir dbt_project --profiles-dir dbt_project
    ```
-4. **Generate & Inspect Lineage Documentation:**
-   ```bash
-   uv run dbt docs generate --target prod
-   uv run dbt docs serve
-   ```
-   - Export/screenshot the lineage DAG to `docs/lineage_dag.png`.
 
 ---
 
-### Step 8: Statistical Analysis & Anomaly Detection (Optional Python Step)
-Using the `analysis` dependency group in `uv` (`uv run jupyter lab`):
-1. Query `ga4_prod.fct_daily_channel_performance` into a pandas DataFrame (`analysis/statistical_benchmarks.ipynb`).
-2. **Segment Comparison (Two-Proportion Z-Test):** Compare engagement rate and conversion rate across `Desktop` vs. `Mobile` (or `Organic Search` vs. `Referral`), reporting p-values and 95% confidence intervals.
-3. **Rolling Anomaly Detection:** Compute 14-day rolling mean/std and flag dates where daily sessions or engagement rate fall outside ±2σ (identifying traffic spikes or potential tracking issues).
+### Step 8: Statistical Analysis & Anomaly Detection (Optional Notebook)
+In `analysis/statistical_benchmarks.ipynb` (using `bigframes` SQL + `scipy` + `matplotlib`):
+1. Query `ga4_prod.fct_daily_channel_performance` using BigFrames SQL magics.
+2. **Segment Comparison (Two-Proportion Z-Test):** Compare Desktop vs. Mobile engagement rate and conversion rate with p-values and 95% confidence intervals.
+3. **Rolling Anomaly Detection:** Compute 14-day trailing mean/std in BigQuery SQL and flag dates where daily sessions fall outside ±2σ.
 
 ---
 
 ### Step 9: Interactive BI Dashboard Build (Streamlit + Plotly)
-Build a 3-page **Streamlit + Plotly** web dashboard (`app/dashboard.py` + `app/data.py`) connected directly to the 4 `ga4_prod` BigQuery marts with global interactive filters (`Date Range`, `Channel Group`, `Device Category`), a Light/Dark theme toggle, and dynamically recomputed weighted ratio metrics:
+Build a 3-tab **Streamlit + Plotly** web dashboard (`app/dashboard.py`, `app/data.py`, `.streamlit/config.toml`) connected directly to the 4 `ga4_prod` BigQuery marts with global interactive filters (`Date Range`, `Acquisition Channel`, `Device Category`), a Light/Dark theme toggle, and dynamically recomputed weighted ratio metrics:
 
 1. **Tab 1 — Executive Overview & Benchmarks**
    - 5 KPI cards with period deltas: Total Sessions, Daily Active Users, Weighted Engagement Rate, Avg Engagement Time, Weighted Conversion Rate.
@@ -273,20 +270,17 @@ Build a 3-page **Streamlit + Plotly** web dashboard (`app/dashboard.py` + `app/d
    - Dual-axis Device Mix chart + live Desktop vs. Mobile two-proportion Z-test significance card.
    - Top 15 Landing Pages ranked by Entrances, Page Views, Avg Time/View, Exit Rate, and Assisted Conversions.
    - AI / Generative Search (GEO) channel taxonomy readiness callout.
-3. **Tab 3 — Content Engagement, Funnel & Retention**
+3. **Tab 3 — Content, Funnel & Retention**
    - Content Group opportunity quadrant bubble chart (Page Views vs. Avg Engagement Time, sized by Assisted Conversions).
    - 4-step monotonic Conversion Funnel chart with step-to-step percentages.
    - Monday-anchored Weekly User Retention Cohort heatmap.
 
-Run locally via `uv run streamlit run app/dashboard.py` (or deploy to Streamlit Community Cloud via `st.secrets`). An optional Looker Studio blueprint is maintained in `docs/looker_studio_dashboard_spec.md`.
+Run locally via `uv run streamlit run app/dashboard.py` (or deploy free to Streamlit Community Cloud via `st.secrets`).
 
 ---
 
 ### Step 10: Documentation & Repository Wrap-Up
-1. Write a clear `README.md` containing:
-   - Project overview & key analytical questions answered.
-   - Architecture diagram and dbt lineage DAG (`docs/lineage_dag.png`).
-   - Modeling highlights (GA4 `event_params` macro, sessionization logic, channel taxonomy, reconciliation tests).
-   - Setup & run instructions (`uv sync`, `uv run dbt build`, `uv run dbt docs serve`).
-   - Live dashboard link + screenshots + 3–5 concise data-backed insights.
-2. Commit and push the repository cleanly to GitHub (double-check no credentials or `.venv/` files are tracked).
+1. Maintain a cohesive `README.md` with:
+   - Project overview, analytical questions, Mermaid Architecture & Lineage diagram, and visual Step-by-Step Pipeline Walkthrough.
+   - Data model summary, dbt test coverage (66/66 passed), and setup/run instructions (`uv sync`, `uv run dbt build`, `uv run streamlit run app/dashboard.py`).
+2. Commit and push cleanly to GitHub (ensuring `.env`, `.venv/`, and GCP service account JSON keys remain gitignored).

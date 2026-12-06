@@ -1,6 +1,6 @@
 # GA4 Audience & Content Analytics Pipeline (BigQuery + dbt + Streamlit)
 
-An end-to-end digital analytics pipeline built on the public **Google Analytics 4 (GA4)** BigQuery export (`bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*`). Raw nested event logs (4.3M events across 92 days) are transformed through a modular **dbt** warehouse architecture with automated reconciliation tests, unit tests, statistical benchmarking, and a live 3-page **Streamlit + Plotly** interactive dashboard.
+An end-to-end digital analytics pipeline built on the public **Google Analytics 4 (GA4)** BigQuery export (`bigquery-public-data.ga4_obfuscated_sample_ecommerce.events_*`). Raw nested event logs (4.3M events across 92 days) are profiled, transformed through a modular **dbt** warehouse architecture with automated reconciliation and unit tests, and served through an interactive 3-tab **Streamlit + Plotly** dashboard with live statistical benchmarking.
 
 ---
 
@@ -18,23 +18,73 @@ An end-to-end digital analytics pipeline built on the public **Google Analytics 
 
 ```mermaid
 flowchart LR
-    A["Public GA4 Export<br/>events_* (92 daily shards)"] --> B["Staging (View)<br/>stg_ga4__events"]
-    B --> C1["Intermediate (Partitioned Table)<br/>int_ga4__sessions"]
-    B --> C3["Intermediate (View)<br/>int_ga4__page_views"]
-    C1 --> C2["Intermediate (View)<br/>int_ga4__channel_groupings"]
-    C1 --> M1["Mart (Partitioned Table)<br/>fct_daily_channel_performance"]
+    subgraph SRC["1. Raw Source (BigQuery Public Data)"]
+        A["ga4_obfuscated_sample_ecommerce.events_* (92 daily shards, 4.3M events)"]
+    end
+
+    subgraph STG["2. dbt Staging (View)"]
+        B["stg_ga4__events (shard filter, macro unnest, cleaning)"]
+    end
+
+    subgraph INT["3. dbt Intermediate"]
+        C1["int_ga4__sessions (Partitioned Table, 360.1k rows)"]
+        C2["int_ga4__channel_groupings (View, incl. AI/GEO rules)"]
+        C3["int_ga4__page_views (View, content groups + entry/exit)"]
+    end
+
+    subgraph MART["4. dbt Marts (Partitioned Tables + 58 Tests)"]
+        M1["fct_daily_channel_performance"]
+        M2["fct_content_performance"]
+        M3["fct_funnel_conversion"]
+        M4["fct_user_retention_cohorts"]
+    end
+
+    subgraph SERVE["5. Serving & Analytics Layer"]
+        D["app/data.py (Cached BQ Loaders + SciPy Stats)"]
+        UI["app/dashboard.py (3-Tab Streamlit + Plotly UI)"]
+        NB["analysis/statistical_benchmarks.ipynb (BigFrames SQL)"]
+    end
+
+    A --> B
+    B --> C1
+    B --> C3
+    C1 --> C2
+    C1 --> M1
     C2 --> M1
-    C3 --> M2["Mart (Partitioned Table)<br/>fct_content_performance"]
+    C3 --> M2
     C1 --> M2
-    C1 --> M3["Mart (Partitioned Table)<br/>fct_funnel_conversion"]
+    C1 --> M3
     C2 --> M3
-    C1 --> M4["Mart (Partitioned Table)<br/>fct_user_retention_cohorts"]
-    M1 --> ST["Streamlit + Plotly App<br/>3-Page Interactive Dashboard"]
-    M2 --> ST
-    M3 --> ST
-    M4 --> ST
-    M1 --> PY["BigFrames + SciPy Notebook<br/>Z-Tests & ±2σ Anomalies"]
+    C1 --> M4
+    M1 --> D
+    M2 --> D
+    M3 --> D
+    M4 --> D
+    D --> UI
+    M1 --> NB
 ```
+
+---
+
+## What Happens at Each Step
+
+```mermaid
+flowchart TD
+    S1["Step 1: Provision & Profile — Create ga4_dev/ga4_prod datasets and audit 4.3M raw GA4 events"] --> S2["Step 2: Stage & Clean — Push down _TABLE_SUFFIX shards, unnest event_params macro, strip URLs, nullify obfuscated tokens"]
+    S2 --> S3["Step 3: Sessionize & Classify — Stitch 360.1k sessions, apply deterministic + AI/GEO channel rules, group page paths"]
+    S3 --> S4["Step 4: Build Partitioned Marts — Materialize 4 clustered BI tables with 7d/28d rolling benchmarks, funnels, and cohorts"]
+    S4 --> S5["Step 5: Automated Quality Gate — Run dbt build (66/66 checks: 8 models, 55 data tests, 3 unit tests)"]
+    S5 --> S6["Step 6: Cached Serving & Streamlit UI — Load marts via st.cache_data, run live Z-tests & ±2σ anomaly detection, render 3-tab Plotly dashboard"]
+```
+
+| Stage | Key Artifacts | Input → Output | What Happens Under the Hood |
+| :--- | :--- | :--- | :--- |
+| **1. Provision & Profile** | `scripts/setup_bigquery.py`, `scripts/profile_ga4_source.py` | Public GA4 export → `ga4_dev`, `ga4_prod`, `docs/ga4_source_profile.md` | Provisions `US` BigQuery datasets, verifies read access, and audits date coverage (92 days), `event_params` types (e.g., mixed string/int `session_engaged`), and 33.5% obfuscated traffic placeholders. |
+| **2. Stage & Clean** | `macros/get_event_param.sql`, `models/staging/stg_ga4__events.sql` | 92 daily `events_*` shards → `stg_ga4__events` (`view`) | Applies `_TABLE_SUFFIX` shard pruning (14 days in `dev`, 92 days in `prod`), prunes unused structs, extracts nested `event_params` once via Jinja macro, normalizes `page_path`, clamps negative durations, and converts `(data deleted)` / `(not set)` / `<Other>` to `NULL`. |
+| **3. Sessionize & Classify** | `int_ga4__sessions.sql`, `int_ga4__channel_groupings.sql`, `int_ga4__page_views.sql` | Cleaned events → 360.1k sessions (`table`) + channels & page views (`views`) | Stitches `user_pseudo_id || '-' || ga_session_id`, computes landing/exit pages and GA4 engaged-session flags, maps deterministic channels (including an extensible `AI / Generative Search` GEO rule), and classifies URL paths into 6 content groups. |
+| **4. Build Marts** | `models/marts/fct_*.sql` | Intermediate models → 4 partitioned, clustered `ga4_prod` tables | Materializes daily channel performance (with calendar-accurate `UNIX_DATE` 7-day MA, 28-day baseline, and WoW deltas), content performance, a 4-step monotonic conversion funnel, and Monday-anchored weekly retention cohorts. |
+| **5. Quality Gate** | `models/**/_*models.yml`, `models/**/*_test.yml`, `tests/assert_*.sql` | Built models → 66/66 passing `dbt build --target prod` | Enforces composite grain uniqueness, `not_null`, `accepted_values`, zero-fan-out session reconciliation, funnel monotonicity, non-negative bounds, and 3 mocked dbt unit tests. |
+| **6. Streamlit BI & Stats** | `app/data.py`, `app/dashboard.py`, `analysis/statistical_benchmarks.ipynb` | 4 `ga4_prod` tables → Interactive 3-tab web app (`localhost:8501`) | Loads marts with `@st.cache_data(ttl=600)`, recomputes weighted KPIs dynamically across filters, computes live Desktop vs. Mobile two-proportion Z-tests and trailing ±2σ traffic anomalies, and renders 6 interactive Plotly charts with Light/Dark theming. |
 
 ---
 
@@ -46,7 +96,7 @@ flowchart LR
 | **Cloud Data Warehouse** | Google BigQuery (`US` multi-region) |
 | **Transformation & Testing** | `dbt-core` (`1.12`), `dbt-bigquery`, `dbt_utils` |
 | **Interactive BI Dashboard** | **Streamlit** (`1.68`) + **Plotly** (`7.2`) with Light/Dark theme toggle |
-| **Statistical Analysis** | Python (`scipy`, `pandas`, `numpy`) + Jupyter (`bigframes` `%%bqsql`) |
+| **Statistical Analysis** | Python (`scipy`, `pandas`, `numpy`) + Jupyter (`bigframes` SQL) |
 
 ---
 
@@ -116,11 +166,11 @@ Then open `http://localhost:8501` in your browser. The dashboard features:
 - **Tab 3 — Content, Funnel & Retention:** Content Group opportunity quadrant bubble chart, 4-step monotonic session conversion funnel, and Monday-anchored weekly retention cohort heatmap.
 
 #### Deploying to Streamlit Community Cloud (Optional)
-1. Push this repo to GitHub and select `app/dashboard.py` as the main file path.
+1. Push this repo to GitHub and select `app/dashboard.py` as the main file path on https://share.streamlit.io.
 2. Add your GCP service account JSON under **App Settings → Secrets** in TOML format (`GCP_PROJECT_ID = "..."` and `[gcp_service_account]`); `app/data.py` automatically detects `st.secrets`.
 
 ### 5. Run Standalone Statistical Notebook (Optional)
-Open [analysis/statistical_benchmarks.ipynb](analysis/statistical_benchmarks.ipynb) (`uv add --group analysis "bigframes>=2.38.0"`) for BigFrames `%%bqsql` hypothesis tests and anomaly plots.
+Open [analysis/statistical_benchmarks.ipynb](analysis/statistical_benchmarks.ipynb) (`uv add --group analysis "bigframes>=2.38.0"`) for BigFrames SQL hypothesis tests and anomaly plots.
 
 ---
 
@@ -128,7 +178,6 @@ Open [analysis/statistical_benchmarks.ipynb](analysis/statistical_benchmarks.ipy
 
 - **Source Data Profile:** [docs/ga4_source_profile.md](docs/ga4_source_profile.md)
 - **Project Work Plan:** [ga4_dbt_dashboard_plan.md](ga4_dbt_dashboard_plan.md)
-- **Optional Looker Studio Blueprint:** [docs/looker_studio_dashboard_spec.md](docs/looker_studio_dashboard_spec.md)
 
 ---
 
@@ -145,7 +194,7 @@ audience-analytics/
 ├── .streamlit/
 │   └── config.toml
 ├── app/
-│   ├── dashboard.py                   # 3-page Streamlit + Plotly interactive dashboard
+│   ├── dashboard.py                   # 3-tab Streamlit + Plotly interactive dashboard
 │   └── data.py                        # Cached BigQuery loaders & statistical helpers
 ├── scripts/
 │   ├── setup_bigquery.py
@@ -159,8 +208,23 @@ audience-analytics/
 │   │   └── get_event_param.sql
 │   ├── models/
 │   │   ├── staging/
+│   │   │   ├── _ga4__sources.yml
+│   │   │   ├── _ga4__models.yml
+│   │   │   ├── stg_ga4__events.sql
+│   │   │   └── stg_ga4__events_test.yml
 │   │   ├── intermediate/
+│   │   │   ├── _int__models.yml
+│   │   │   ├── int_ga4__sessions.sql
+│   │   │   ├── int_ga4__channel_groupings.sql
+│   │   │   ├── int_ga4__channel_groupings_test.yml
+│   │   │   └── int_ga4__page_views.sql
 │   │   └── marts/
+│   │       ├── _marts__models.yml
+│   │       ├── fct_daily_channel_performance.sql
+│   │       ├── fct_daily_channel_performance_test.yml
+│   │       ├── fct_content_performance.sql
+│   │       ├── fct_funnel_conversion.sql
+│   │       └── fct_user_retention_cohorts.sql
 │   └── tests/
 │       ├── assert_engaged_sessions_lte_total.sql
 │       ├── assert_funnel_monotonicity.sql
@@ -170,6 +234,5 @@ audience-analytics/
 │   └── statistical_benchmarks.ipynb
 └── docs/
     ├── ga4_source_profile.md
-    ├── looker_studio_dashboard_spec.md
     └── dashboard_screenshots/
 ```
