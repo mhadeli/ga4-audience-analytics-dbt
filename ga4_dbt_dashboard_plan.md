@@ -70,30 +70,12 @@ flowchart LR
 
 ## What Happens at Each Step
 
-```mermaid
-flowchart TD
-    S1["Step 1: Provision & Profile — Create ga4_dev/ga4_prod datasets and audit 4.3M raw GA4 events"] --> S2["Step 2: Stage & Clean — Push down _TABLE_SUFFIX shards, unnest event_params macro, strip URLs, nullify obfuscated tokens"]
-    S2 --> S3["Step 3: Sessionize & Classify — Stitch 360.1k sessions, apply deterministic + AI/GEO channel rules, group page paths"]
-    S3 --> S4["Step 4: Build Partitioned Marts — Materialize 4 clustered BI tables with 7d/28d rolling benchmarks, funnels, and cohorts"]
-    S4 --> S5["Step 5: Automated Quality Gate — Run dbt build (66/66 checks: 8 models, 55 data tests, 3 unit tests)"]
-    S5 --> S6["Step 6: Cached Serving & Streamlit UI — Load marts via st.cache_data, run live Z-tests & ±2σ anomaly detection, render 3-tab Plotly dashboard"]
-```
-
-- **1. Provision & Profile** (`scripts/setup_bigquery.py`, `scripts/profile_ga4_source.py`)
-  - Provisions the `ga4_dev` and `ga4_prod` datasets in BigQuery (`US`) and verifies read access to the public GA4 export.
-  - Profiles 4.3M raw events across 92 days into `docs/ga4_source_profile.md`, surfacing mixed string/int `event_params` types (such as `session_engaged`) and 33.5% obfuscated traffic placeholders.
-- **2. Stage & Clean** (`macros/get_event_param.sql`, `models/staging/stg_ga4__events.sql`)
-  - Pushes down `_TABLE_SUFFIX` shard filters (14 days in `dev`, 92 days in `prod`) and prunes unused nested structs (`items`, `user_properties`) at read time.
-  - Extracts nested `event_params` once via a reusable Jinja macro, normalizes query-free `page_path`, clamps negative engagement durations to `0`, and converts `(data deleted)` / `(not set)` / `<Other>` tokens to `NULL`.
-- **3. Sessionize & Classify** (`int_ga4__sessions.sql`, `int_ga4__channel_groupings.sql`, `int_ga4__page_views.sql`)
-  - Stitches `user_pseudo_id || '-' || ga_session_id` into 360.1k date-partitioned sessions with landing/exit pages, durations, funnel flags, and GA4 engaged-session logic.
-  - Classifies every session into deterministic acquisition channels (including an extensible `AI / Generative Search` GEO rule) and maps page views into 6 content groups with entrance/exit flags.
-- **4. Build Partitioned Marts** (`models/marts/fct_*.sql`)
-  - Materializes 4 partitioned, clustered `ga4_prod` tables: daily channel performance (with calendar-accurate `UNIX_DATE` 7-day MA, 28-day baseline, and WoW deltas), content performance, a 4-step monotonic conversion funnel, and Monday-anchored weekly retention cohorts.
-- **5. Automated Quality Gate** (`models/**/_*models.yml`, `models/**/*_test.yml`, `tests/assert_*.sql`)
-  - Runs `dbt build --target prod` (66/66 checks passing): 55 data tests (composite grain uniqueness, `not_null`, `accepted_values`, zero-fan-out session reconciliation, funnel monotonicity, non-negative bounds) plus 3 mocked dbt unit tests.
-- **6. Cached Serving & Streamlit BI** (`app/data.py`, `app/dashboard.py`, `analysis/statistical_benchmarks.ipynb`)
-  - Loads the 4 `ga4_prod` marts via `@st.cache_data(ttl=600)`, dynamically recomputes weighted KPIs across user filters, runs live Desktop vs. Mobile two-proportion Z-tests and trailing ±2σ anomaly detection, and renders the 3-tab Plotly dashboard with Light/Dark theming.
+- **1. Provision & Profile:** Creates `ga4_dev`/`ga4_prod` in BigQuery (`US`) and profiles 4.3M raw GA4 events across 92 days into `docs/ga4_source_profile.md`.
+- **2. Stage & Clean (`stg_ga4__events`):** Filters `_TABLE_SUFFIX` shards (14 days in `dev`, 92 in `prod`), extracts nested `event_params` via `get_event_param`, normalizes `page_path`, clamps negative durations, and converts obfuscated traffic tokens to `NULL`.
+- **3. Sessionize & Classify (`int_ga4__*`):** Stitches 360.1k sessions (`user_pseudo_id` + `ga_session_id`), computes engagement/funnel flags, maps deterministic channels (including AI/GEO referrers), and groups page views into 6 content buckets.
+- **4. Build Marts (`fct_*`):** Materializes 4 partitioned, clustered `ga4_prod` tables covering daily channel benchmarks (7d MA, 28d baseline, WoW), content performance, a 4-step monotonic funnel, and weekly retention cohorts.
+- **5. Quality Gate (`dbt build`):** Runs 66 automated checks (8 models, 55 schema/singular reconciliation tests, and 3 mocked unit tests) to prevent fan-out, invalid values, or broken funnel counts.
+- **6. Serve & Analyze (`app/dashboard.py`):** Loads `ga4_prod` marts with `@st.cache_data`, recomputes weighted KPIs on filter changes, runs live Z-tests and ±2σ anomaly alerts, and renders the 3-tab Streamlit + Plotly dashboard.
 
 ---
 
